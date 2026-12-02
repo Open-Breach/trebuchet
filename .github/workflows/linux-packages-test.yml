@@ -60,7 +60,9 @@ jobs:
   # for it in the test's folder and not among the files for the release.
   # Two plugins are packages of their own, the second with a dependency of
   # its own: the smoke test installs them on top of the main package, and
-  # the smoke command finds them in their folders.
+  # the smoke command finds them in their folders. The call also asks for
+  # an AUR package, with an `arch` entry among its dependencies: the two
+  # jobs that make the tarballs write the details for it beside them.
   cargo:
     needs: notice
     uses: ./.github/workflows/linux-packages.yml
@@ -85,7 +87,8 @@ jobs:
         {
           "debian": ["bash (>= 4)"],
           "ubuntu-24.04": ["bash (>= 5)"],
-          "fedora": ["bash >= 4", "coreutils"]
+          "fedora": ["bash >= 4", "coreutils"],
+          "arch": ["glibc", "libgcc", "hicolor-icon-theme"]
         }
       plugins-dir: /usr/lib/trebuchet-fixture/plugins
       plugins: |
@@ -99,8 +102,9 @@ jobs:
 
   # What a release would get: the artifacts gathered by the name the
   # workflow's own release job gathers them by, as does a caller that writes
-  # its release itself. The packages, the tarballs and the files the builds
-  # added are there; the files for the smoke tests are not.
+  # its release itself. The packages, the tarballs, the details for the AUR
+  # package and the files the builds added are there; the files for the
+  # smoke tests are not.
   gathered:
     needs: cargo
     runs-on: ${{ vars.RUNNER_LINUX_X64 || (github.repository_owner == 'Open-Breach' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04') }}
@@ -114,19 +118,42 @@ jobs:
       - name: release files only
         run: |
           ls -l gathered
-          for kind in '*.deb' '*.rpm' '*.tar.gz' '*.built-on.txt'; do
+          for kind in '*.deb' '*.rpm' '*.tar.gz' '*.aur.json' '*.built-on.txt'; do
             if [ -z "$(find gathered -type f -name "$kind")" ]; then
               echo "::error::no $kind among the gathered artifacts"
               exit 1
             fi
           done
-          other="$(find gathered -mindepth 1 ! -name '*.deb' ! -name '*.rpm' ! -name '*.tar.gz' ! -name '*.built-on.txt')"
+          other="$(find gathered -mindepth 1 ! -name '*.deb' ! -name '*.rpm' ! -name '*.tar.gz' ! -name '*.aur.json' ! -name '*.built-on.txt')"
           if [ -n "$other" ]; then
             echo "::error::not release files, and gathered all the same:"
             echo "$other"
             exit 1
           fi
-          echo "only packages, tarballs and the builds' added files"
+          echo "only packages, tarballs, the AUR details and the builds' added files"
+          # Beside each tarball the details for its AUR package, from the
+          # same job: they name that tarball, its size and its SHA-256, and
+          # the Arch dependencies of the call.
+          for pair in x86_64:x64 aarch64:arm64; do
+            arch="${pair%:*}" tararch="${pair#*:}"
+            tarball="gathered/trebuchet-fixture-1.2.3-linux-$tararch.tar.gz"
+            details="gathered/trebuchet-fixture-1.2.3-linux-$tararch.aur.json"
+            if [ ! -f "$tarball" ] || [ ! -f "$details" ]; then
+              echo "::error::no tarball or no AUR details for $tararch"
+              exit 1
+            fi
+            jq . "$details"
+            if ! jq -e --arg arch "$arch" --arg archive "$(basename "$tarball")" \
+              --argjson size "$(stat -c %s "$tarball")" --arg sha256 "$(sha256sum "$tarball" | cut -d ' ' -f 1)" '
+              .schema == 1 and .app == "trebuchet-fixture" and .version == "1.2.3" and .binary == "trebuchet-fixture"
+              and .description == "Trebuchet test fixture" and .license == "Apache-2.0"
+              and .depends == ["glibc", "libgcc", "hicolor-icon-theme"]
+              and .arch == $arch and .archive == $archive and .size == $size and .sha256 == $sha256' "$details" > /dev/null; then
+              echo "::error::$(basename "$details") does not describe $(basename "$tarball")"
+              exit 1
+            fi
+          done
+          echo "the AUR details describe the tarballs of their own jobs"
           # Beside every main package, the two plugin packages and the meta
           # package of the same build: four files per build.
           for kind in deb rpm; do
@@ -168,9 +195,11 @@ jobs:
           path: folder/
           if-no-files-found: error
 
-  # A prebuilt folder with the least an app can pass: no desktop entry, no
-  # icon, no smoke command, a binary named differently from the package, a
-  # pre-release version, and one target left out.
+  # A prebuilt folder with little more than the least an app can pass: no
+  # desktop entry, no icon, no smoke command, a binary named differently
+  # from the package, a pre-release version, and one target left out. It
+  # asks for an AUR package, with no dependency, which takes a maintainer
+  # with an address.
   prebuilt:
     needs: folder
     uses: ./.github/workflows/linux-packages.yml
@@ -179,6 +208,48 @@ jobs:
       binary: trebuchet-fixture
       version: 1.2.3-rc1
       description: Trebuchet test fixture, prebuilt
+      maintainer: Trebuchet tests <noreply@openbreach.dev>
+      runtime-deps: |
+        { "arch": [] }
       build: prebuilt
       artifact: fixture-prebuilt
       exclude: debian-12
+
+  # The details a prebuilt folder gets for its AUR package: the description
+  # and the maintainer of the call, the repository as the home page, and
+  # Apache-2.0 as the licence, beside the tarball they describe.
+  prebuilt-details:
+    needs: prebuilt
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || (github.repository_owner == 'Open-Breach' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04') }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux_trebuchet-fixture-prebuilt_*
+          path: gathered
+          merge-multiple: true
+      - name: details of the prebuilt folder
+        env:
+          HOMEPAGE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          for pair in x86_64:x64 aarch64:arm64; do
+            arch="${pair%:*}" tararch="${pair#*:}"
+            tarball="gathered/trebuchet-fixture-prebuilt-1.2.3-rc1-linux-$tararch.tar.gz"
+            details="gathered/trebuchet-fixture-prebuilt-1.2.3-rc1-linux-$tararch.aur.json"
+            if [ ! -f "$tarball" ] || [ ! -f "$details" ]; then
+              echo "::error::no tarball or no AUR details for $tararch"
+              ls -l gathered
+              exit 1
+            fi
+            jq . "$details"
+            if ! jq -e --arg arch "$arch" --arg archive "$(basename "$tarball")" --arg url "$HOMEPAGE" \
+              --argjson size "$(stat -c %s "$tarball")" --arg sha256 "$(sha256sum "$tarball" | cut -d ' ' -f 1)" '
+              .schema == 1 and .app == "trebuchet-fixture-prebuilt" and .version == "1.2.3-rc1" and .binary == "trebuchet-fixture"
+              and .description == "Trebuchet test fixture, prebuilt" and .license == "Apache-2.0" and .url == $url
+              and .maintainer == "Trebuchet tests <noreply@openbreach.dev>" and .depends == []
+              and .arch == $arch and .archive == $archive and .size == $size and .sha256 == $sha256' "$details" > /dev/null; then
+              echo "::error::$(basename "$details") does not describe $(basename "$tarball") and the call"
+              exit 1
+            fi
+          done
+          echo "the AUR details of the prebuilt folder are the call's, with Apache-2.0"

@@ -4,6 +4,8 @@ The one workflow that changes what `get.openbreach.dev` serves. It takes the pac
 
 In the same run it keeps the plugin registry: the signed list of the plugins the apps publish, with each app's latest version. What the list looks like and what an app attaches for it is in [`registry.md`](registry.md); the decisions are in the spec, section 7. This part is [switched off](#the-plugins-switch) until the repository says otherwise.
 
+At its end, the same run publishes the app's AUR package, `<app>-bin`, for a release that carries the files for one: [`aur.md`](aur.md); the decisions are in the spec, section 4.6. The push to the AUR is [switched off](#the-aur-switch) until the repository says otherwise.
+
 ## What a run does
 
 1. **Checks the request**: the app name, the version and the release URL.
@@ -20,6 +22,13 @@ With plugins switched on, the same run also:
 - **Merges** the release into the index, with every plugin file checked against the size and the SHA-256 its manifest gives, writes the app's `latest` and **signs** the index. A release only adds: the registry keeps the builds of every release, and their files ([`registry.md`](registry.md), *What stays and what goes*). All of this happens before the first upload of the run, packages included: a file that is wrong leaves the bucket untouched.
 - **Syncs the registry** after the packages: the new plugin files, then `registry/index.json` and its signature. Nothing is deleted. Only a run that [removes a release](#removing-a-release) deletes files, and it does so after the index is up.
 - **Reads the registry as an app does**, from `get.openbreach.dev`: the index verifies against `keys/registry.pub`, and every plugin file of the release downloads with the size and the SHA-256 the index names. This is `registry/check.sh`, which anyone can run.
+
+Last, for a release whose app asked for an AUR package ([`aur.md`](aur.md)):
+
+- **Fetches** the two details files `<app>-<version>-linux-<arch>.aur.json` and the two tarballs they name. A release without them has no AUR package, and the run is done.
+- **Renders** `PKGBUILD` from `aur/PKGBUILD.in`, with each tarball checked against the size and the SHA-256 its details give, and lets `makepkg --printsrcinfo` write `.SRCINFO`. A sum that does not fit stops the run before anything is pushed.
+- **Pushes** the two files to the AUR, where the push is [switched on](#the-aur-switch). The same version in the same form is left alone; a changed package for the same version goes up with the next `pkgrel`.
+- **Keeps** the two files as the artifact `aur_<app>-bin_<version>` of the run, pushed or not.
 
 It also puts `install.sh` and the two files of the public key, `keys/openbreach.gpg` and `keys/openbreach.asc`, into the bucket on every run, from the commit the workflow runs at.
 
@@ -42,7 +51,7 @@ The token for it is a fine-grained token with *Contents: read and write* on this
 **By hand**, from the Actions tab, *publish*, *Run workflow*:
 
 - with app, version and release URL: the same as a dispatch. This is how to repeat a publish that failed.
-- with all three empty: a republish. Nothing is fetched; the repositories are pruned, rebuilt and signed as they are, and `install.sh` and the key are uploaded again. This is the first run on an empty bucket, and the run after a change to `install.sh`, to `targets.json` or to the key. The registry is not touched.
+- with all three empty: a republish. Nothing is fetched; the repositories are pruned, rebuilt and signed as they are, and `install.sh` and the key are uploaded again. This is the first run on an empty bucket, and the run after a change to `install.sh`, to `targets.json` or to the key. The registry and the AUR are not touched.
 - with app and version, and *remove* ticked: the release leaves the plugin registry. This is for a release that was yanked; [Removing a release](#removing-a-release) says what the run does, what it leaves, and what to do after it.
 
 Only the workflow on the default branch publishes; a manual run from another branch does nothing.
@@ -59,6 +68,7 @@ What the run does:
 
 What it leaves, and what to do then:
 
+- **The AUR package stays as it is.** The run does not touch the AUR. Publishing the previous release again, below, puts the AUR back to it as well ([`aur.md`](aur.md), *Going back*).
 - **The release's deb and rpm files stay in the apt and dnf repositories.** A removal touches the registry and nothing else. The packages of the release, the app's own and its plugin packages, are served until three newer versions have pushed them out of the pool ([`repositories.md`](repositories.md)).
 - **Publish the previous release again**, by hand, with its app, its version and its release URL. That names it as `latest` again. Its builds are in the index already and are left alone. Until then the registry announces no version of the app, so nobody is told of an update.
 - **The cure for a bad release is a new version with the fix.** A removal takes the release back from nobody who has it: an app that was updated keeps running, a package manager does not go back by itself, and the packages stay in the repositories. It only stops the registry from announcing the release and from offering its plugins. What reaches the users is the next version.
@@ -87,6 +97,8 @@ A package for a target that [`targets.json`](../targets.json) does not list fail
 | `REGISTRY_SIGNING_KEY` | secret | The registry's minisign secret key: the whole contents of the file `minisign -G` wrote. |
 | `REGISTRY_SIGNING_PASSWORD` | secret | Its password. Not set when the key was made without one. |
 | `PUBLISH_PLUGINS` | variable | `true` switches plugins on: the plugin registry, and the plugin packages in the repositories. Anything else, or nothing: off. |
+| `AUR_SSH_PRIVATE_KEY` | secret | The private SSH key of the AUR account, in OpenSSH form and without a passphrase: the whole contents of the key file. Used only where `PUBLISH_AUR` is `true`. |
+| `PUBLISH_AUR` | variable | `true` switches the push to the AUR on. Anything else, or nothing: the AUR package is rendered and kept as an artifact, and nothing is pushed. |
 | `RUNNER_LINUX_X64` | variable | Another runner label than the default. Not set here: the publisher runs on Depot's `depot-ubuntu-24.04-8`, the label Open-Breach's other repositories use. In a copy of this repository under another owner the default is GitHub's `ubuntu-24.04`. |
 
 Each secret is passed to the one step that needs it. The signing key is imported into a directory of the run, used, and deleted before anything is uploaded. No step prints a secret, and the scripts never put one on a command line.
@@ -111,6 +123,12 @@ Before the first run with the switch on:
 Switching it off again stops the next run from touching the registry. It takes nothing back: what was published stays served until it is removed.
 
 The switch is there to stay. It is how a copy of this repository under another owner publishes its packages without a registry and without a registry key.
+
+### The AUR's switch
+
+The push to the AUR happens only where the repository variable `PUBLISH_AUR` is `true`. Without it the run renders the package, keeps `PKGBUILD` and `.SRCINFO` as an artifact, says in a notice that nothing was pushed, and neither uses `AUR_SSH_PRIVATE_KEY` nor asks the AUR anything. [`aur.md`](aur.md) has the steps before the first push, what the key and the pinned host key are, and how a publish is repeated or taken back.
+
+The key in `AUR_SSH_PRIVATE_KEY` is given to the one step that pushes. `aur/push.sh` writes it to a file only that run can read and deletes it when the script ends. The step speaks to the AUR only if the host proves the key committed in `aur/known_hosts`.
 
 ## The bucket
 
@@ -172,6 +190,7 @@ Nothing a failed run leaves behind needs cleaning up before the next one: every 
 | sync to the bucket | Credentials, or the network. Packages may be up while the index is the old one. | Run again by hand with the same values. Uploading twice is harmless. |
 | sync the registry to the bucket | The same. Plugin files may be up while the index is the old one, which names none of them. | Run again by hand with the same values. |
 | read the registry as an app does | What `get.openbreach.dev` serves is not what was uploaded: a cache, or the domain. | Run `registry/check.sh https://get.openbreach.dev` a minute later. If it still fails, the message names the file. |
+| one of the `aur:` steps | The repositories and the registry are published; the AUR package is not. | [`aur.md`](aur.md), *When the step fails*, has a row for each. Then run again by hand with the same values. |
 
 ## Testing a change
 
@@ -181,4 +200,6 @@ It also runs `fetch.sh` and `fetch-plugins.sh` against a stand-in for `gh` that 
 
 The same test runs the registry's steps with every one of those releases, with a throwaway minisign key that takes the path of the real one. It checks what the bucket holds and with which headers, repeats a release, and sees a run stop with the bucket untouched for a wrong plugin file, for secrets that are another key, for an index that does not verify and for a bucket that does not answer. It publishes an app without plugins, removes a release and sees only that release's files go, and fetches a release's plugins through a stand-in for `gh`. Then it serves the bucket's content on the same machine and reads it with `registry/check.sh`, and sees a list with one byte changed, a list signed with another key and a changed plugin file refused.
 
-Not covered by any test, because they need the real thing: GitHub's own answers to `fetch.sh` and `fetch-plugins.sh`, R2 itself, and `get.openbreach.dev`.
+The AUR steps have a test of their own, `tests/test-aur.sh` ([`aur.md`](aur.md), *Testing a change*): the package of the fixture app is rendered, built, installed and removed in an Arch container, and pushed to a git repository on the same machine that stands in for the AUR.
+
+Not covered by any test, because they need the real thing: GitHub's own answers to `fetch.sh`, `fetch-plugins.sh` and `fetch-aur.sh`, R2 itself, `get.openbreach.dev`, and the push to the AUR with the account's key.

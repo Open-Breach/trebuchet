@@ -11,7 +11,8 @@ For every target in [`targets.json`](../targets.json) and for x86-64 and arm64:
 3. **Tarball**: one target per architecture also makes `<app>-<version>-linux-<arch>.tar.gz` in the established layout.
 4. **Smoke test**, in a fresh container of the same image: install the package with `apt` or `dnf`, run `<binary> --version`, validate the desktop entry with `desktop-file-validate`. The tarball is unpacked and tested the same way, and the plugin packages are installed on top. An app can add [checks of its own](#a-smoke-test-of-the-apps-own).
 5. **Upload** everything as artifacts of the run, with [what the build added](#files-the-build-adds).
-6. **Attest and attach**, if the call names a release and every smoke test passed: every one of those files gets a [build attestation](#build-attestations) and is attached to that GitHub Release of the calling repository. Files a build put aside [for its smoke test only](#files-for-the-smoke-test-only) are not among them.
+6. **Details for an AUR package**, where the call asks for one: a small file beside each tarball, for the publisher ([An AUR package](#an-aur-package)).
+7. **Attest and attach**, if the call names a release and every smoke test passed: every one of those files gets a [build attestation](#build-attestations) and is attached to that GitHub Release of the calling repository. Files a build put aside [for its smoke test only](#files-for-the-smoke-test-only) are not among them.
 
 arm64 packages are built and smoke-tested on arm64 runners, and are otherwise untested until someone with hardware reports back (spec, decision 4).
 
@@ -53,7 +54,7 @@ jobs:
 | `description` | prebuilt | required there | One-line package description. A cargo build takes it from `Cargo.toml`. |
 | `desktop-file` | both | none | Path of the desktop entry. Leave it out for an app without one. |
 | `icon` | both | none | Path of the icon: an `.svg` file, a square `.png` file, or a `hicolor` directory in the XDG layout. |
-| `runtime-deps` | both | `{}` | Runtime dependencies per distro, as JSON. See below. |
+| `runtime-deps` | both | `{}` | Runtime dependencies per distro, as JSON. See below. Its `arch` entry asks for [an AUR package](#an-aur-package). |
 | `build` | | `cargo` | `cargo` or `prebuilt`. |
 | `artifact` | prebuilt | required there | Name of the artifact of the same run that holds the prebuilt folder. |
 | `exclude` | both | none | Target ids to leave out, separated by spaces or commas: `debian-12`. |
@@ -68,13 +69,13 @@ jobs:
 | `smoke-command` | both | none | A command of the app's that the smoke test runs as well, with bash in `working-directory`. See [A smoke test of the app's own](#a-smoke-test-of-the-apps-own). |
 | `bundle-dir` | cargo | none | A folder the build lays out, with the binary at its top level and what belongs beside it. The tarball is made from it. Without it the binary alone is the bundle. |
 | `working-directory` | both | `.` | Directory of the app in the calling repository. The other paths are relative to it. |
-| `maintainer` | prebuilt | the repository's owner | The package's maintainer field. |
+| `maintainer` | prebuilt | the repository's owner | The package's maintainer field. With an `arch` entry in `runtime-deps` it is needed, as `Name <address>`. |
 | `runner-x64` | both | by the caller's owner, see [Runners](#runners) | Runner label for the x86-64 jobs, and for the two small jobs that plan the matrix and attach to the release. |
 | `runner-arm64` | both | by the caller's owner, see [Runners](#runners) | Runner label for the arm64 jobs. |
 
 ### Dependencies per distro
 
-`runtime-deps` and `build-deps` are JSON objects. A key is a distro (`debian`, `ubuntu`, `fedora`) or one target id (`ubuntu-24.04`); a target gets the list of its distro and the list of its own id. A key that matches no target fails the call, so a typo or a target that has been dropped does not pass silently.
+`runtime-deps` and `build-deps` are JSON objects. A key is a distro (`debian`, `ubuntu`, `fedora`) or one target id (`ubuntu-24.04`); a target gets the list of its distro and the list of its own id. A key that matches no target fails the call, so a typo or a target that has been dropped does not pass silently. `runtime-deps` has one more key, `arch`, which is no target: see [An AUR package](#an-aur-package).
 
 ```json
 {
@@ -252,6 +253,31 @@ A plugin package is for an install from a deb or an rpm. An app that also offers
 
 `plugins` is for a cargo build. A prebuilt folder is one package.
 
+## An AUR package
+
+Arch gets an app from the AUR, as `<app>-bin`: the release's tarball, repackaged by the publisher ([`aur.md`](aur.md)). An app asks for it with one more key in `runtime-deps`, `arch`, which holds the Arch names of its runtime dependencies:
+
+```yaml
+    with:
+      app: rick
+      version: 1.2.3
+      runtime-deps: |
+        {
+          "debian": ["libgtk-4-1"],
+          "fedora": ["gtk4"],
+          "arch": ["glibc", "libgcc", "gtk4>=4.14", "hicolor-icon-theme"]
+        }
+```
+
+- **The names are Arch's**, as `pacman -S` takes them, with a version where one is needed: `gtk4>=4.14`. A name that is no Arch package name fails the call in its first job. Whether Arch has a package of that name is not checked here: look each one up on <https://archlinux.org/packages/>.
+- **The list is the whole list.** The package is the tarball, which declares nothing, and nothing is detected. An app without dependencies writes `"arch": []`.
+- **An app whose tarball ships icons** lists `hicolor-icon-theme`.
+- **No build runs for Arch.** No target is added and no package is built. The two jobs that make the tarballs each write `<app>-<version>-linux-<arch>.aur.json` beside theirs: the dependencies, the tarball's name, size and SHA-256, and the description, the licence, the home page and the maintainer of the crate with the packaging metadata. [`aur.md`](aur.md) has the file's shape and where each field comes from.
+- **The files travel with the tarballs**: into the jobs' artifacts, and with `release-tag` onto the release, attested. The publisher finds them there.
+- **Without the key** nothing is written, and the app has no AUR package.
+
+A prebuilt folder asks the same way. It has no crate, so the description and the maintainer are the call's, and the call's `maintainer` has to be there as `Name <address>`. Its package names `Apache-2.0` as the licence, always ([`aur.md`](aur.md)).
+
 ## A smoke test of the app's own
 
 The workflow's smoke test knows what every app has: a package that installs, a binary that answers `--version`, a desktop entry. What only the app knows, that its plugins load or that it opens a file, goes into a command of the app's, named in `smoke-command`:
@@ -327,6 +353,7 @@ One artifact per target and architecture, named `linux_<app>_<target>_<arch>`, w
 | tarball | `rick-1.2.3-linux-x64.tar.gz`, `rick-1.2.3-linux-arm64.tar.gz` |
 | a plugin's package | `rick-plugin-git_1.2.3_ubuntu-24.04_amd64.deb`, `rick-plugin-git-1.2.3-1.fedora-45.x86_64.rpm` |
 | the meta package | `rick-plugins_1.2.3_ubuntu-24.04_amd64.deb`, `rick-plugins-1.2.3-1.fedora-45.x86_64.rpm` |
+| the details for [an AUR package](#an-aur-package), beside each tarball | `rick-1.2.3-linux-x64.aur.json`, `rick-1.2.3-linux-arm64.aur.json` |
 
 The package names carry the target, which is how the publisher finds the suite or repository a file belongs to ([`repositories.md`](repositories.md)).
 
@@ -347,7 +374,7 @@ Copying `share/` into `~/.local/share/` installs the desktop entry and the icons
 
 ## The release
 
-With `release-tag`, the last job attaches every file of the builds' folders for the release to that release of the calling repository: the packages, the tarballs and what the builds added. The folders [for the smoke tests](#files-for-the-smoke-test-only) are not downloaded by it, so nothing of them is attached.
+With `release-tag`, the last job attaches every file of the builds' folders for the release to that release of the calling repository: the packages, the tarballs, the details for an AUR package and what the builds added. The folders [for the smoke tests](#files-for-the-smoke-test-only) are not downloaded by it, so nothing of them is attached.
 
 - A release that exists for the tag, draft or published, gets the files. A file of the same name is replaced, so a re-run repairs a failed one.
 - Where there is no release yet, a **draft** is created for the tag on the run's commit. Publishing it, with its title and notes, is the caller's step, once all of its platforms are attached.
@@ -360,7 +387,7 @@ After the release is published, the app's workflow tells Trebuchet to publish th
 
 Before the files are attached, the same job attests them (spec, decision 10 and section 3, *Build attestations*). A build attestation is a record, signed by GitHub and kept with the calling repository, that says which workflow built a file, in which repository and from which commit. Nobody holds a key for it.
 
-- **What is attested**: every file that is attached, and no other. The debs, the rpms, the tarballs, and [what the builds added](#files-the-build-adds). Nothing a build put aside [for its smoke test](#files-for-the-smoke-test-only).
+- **What is attested**: every file that is attached, and no other. The debs, the rpms, the tarballs, the details for [an AUR package](#an-aur-package), and [what the builds added](#files-the-build-adds). Nothing a build put aside [for its smoke test](#files-for-the-smoke-test-only).
 - **When**: with `release-tag` only. A run without it, such as this repository's own test, attests nothing.
 - **Permissions**: the job needs `id-token: write` and `attestations: write`. A called workflow cannot give itself more than its caller has, so the calling job grants both, beside `contents: write`, as in the [call above](#calling-it). For a public repository a call with `release-tag` and without them fails in the attest step, before anything is attached.
 - **A private repository is skipped.** GitHub offers attestations to private repositories on its Enterprise Cloud plan only. The job asks GitHub's API for the calling repository's own record, with the job's token, and attests where its `visibility` is `public`. Where it is `private` or `internal`, the step is skipped with a line in the job summary, and the files are attached without an attestation. No input says which, and no app is named.
@@ -400,7 +427,7 @@ An input wins over a variable, and a variable over the table. An input that is p
 
 ## Testing a change
 
-`.github/workflows/linux-packages-test.yml` calls the workflow with the app under `tests/fixture-app`, once as a cargo build with every input and once as a prebuilt folder with the fewest. The cargo build names two plugins: every smoke test installs their packages on top of the main one, and the smoke command finds each in its folder and none of them before. The cargo build adds a file to the uploaded folder in the tarball's job, and its smoke command checks that the file is there and in no other job. Every build of it also puts a file aside for the smoke test: the smoke command checks that it arrived in the test's folder and not among the files for the release, and a last job gathers the artifacts as a release would and fails if anything but a package, a tarball or an added file is among them. It runs when the workflow, its scripts, `targets.json` or the fixture change, and by hand from the Actions tab. It needs no secret and attaches nothing.
+`.github/workflows/linux-packages-test.yml` calls the workflow with the app under `tests/fixture-app`, once as a cargo build with every input and once as a prebuilt folder with few. The cargo build names two plugins: every smoke test installs their packages on top of the main one, and the smoke command finds each in its folder and none of them before. The cargo build adds a file to the uploaded folder in the tarball's job, and its smoke command checks that the file is there and in no other job. Every build of it also puts a file aside for the smoke test: the smoke command checks that it arrived in the test's folder and not among the files for the release, and a last job gathers the artifacts as a release would and fails if anything but a package, a tarball or an added file is among them. Both calls also ask for an AUR package: a job after each checks that the details of both architectures are among the artifacts and describe the tarballs of their own jobs, from the crate for the cargo build and from the call for the prebuilt folder. It runs when the workflow, its scripts, `targets.json` or the fixture change, and by hand from the Actions tab. It needs no secret and attaches nothing.
 
 The test names no runners, so in a fork it runs on GitHub's runners by the rule above, with nothing to set.
 

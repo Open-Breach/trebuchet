@@ -17,6 +17,13 @@ name: linux-packages
 # them (docs/spec.md 4.3). They are tested, uploaded, attested and attached
 # with the main package.
 #
+# An app that wants an AUR package adds an `arch` entry to its
+# `runtime-deps`, with the Arch names of its dependencies. No package is
+# built for Arch here: the two jobs that make the tarballs each write a
+# small file beside theirs, <app>-<version>-linux-<arch>.aur.json, which
+# travels with the tarball onto the release. The publisher makes <app>-bin
+# of the two (docs/aur.md).
+#
 # How to call it, and what the app has to bring: docs/linux-packages.md.
 #
 # Runners: the jobs run in the calling repository, and its owner decides.
@@ -53,7 +60,7 @@ on:
         type: string
         default: ""
       runtime-deps:
-        description: 'Runtime dependencies per distro, as JSON: {"debian": ["libfoo1"], "ubuntu-24.04": ["libfoo1t64"], "fedora": ["foo-libs"]}. A key is a distro or one target id.'
+        description: 'Runtime dependencies per distro, as JSON: {"debian": ["libfoo1"], "ubuntu-24.04": ["libfoo1t64"], "fedora": ["foo-libs"]}. A key is a distro or one target id. One more key, "arch", holds the Arch names and asks for an AUR package of the tarballs.'
         type: string
         default: "{}"
       build:
@@ -113,7 +120,7 @@ on:
         type: string
         default: "."
       maintainer:
-        description: "build: prebuilt only. The package's maintainer field. Default: the owner of the calling repository."
+        description: "build: prebuilt only. The package's maintainer field. Default: the owner of the calling repository. With an arch entry in runtime-deps it is needed, as Name <address>."
         type: string
         default: ""
       runner-x64:
@@ -145,6 +152,7 @@ jobs:
       package-version: ${{ steps.plan.outputs.package-version }}
       plugins: ${{ steps.plan.outputs.plugins }}
       plugin-ids: ${{ steps.plan.outputs.plugin-ids }}
+      arch-deps: ${{ steps.plan.outputs.arch-deps }}
     steps:
       # The scripts and targets.json come from the commit of this workflow
       # file, not from the calling repository and not from a branch name.
@@ -182,6 +190,7 @@ jobs:
           TREBUCHET_RUNNER_ARM64: ${{ inputs.runner-arm64 }}
           TREBUCHET_PLUGINS: ${{ inputs.plugins }}
           TREBUCHET_PLUGINS_DIR: ${{ inputs.plugins-dir }}
+          TREBUCHET_MAINTAINER: ${{ inputs.maintainer }}
         run: |
           .trebuchet/.github/scripts/linux-packages/plan.sh
 
@@ -348,6 +357,18 @@ jobs:
           TREBUCHET_ICON: ${{ inputs.icon }}
         run: |
           "$SCRIPTS/tarball.sh"
+      # What an AUR package of this tarball has to know, beside it, where
+      # the call's runtime-deps has an `arch` entry (docs/aur.md).
+      - name: AUR details
+        if: matrix.tarball && needs.plan.outputs.arch-deps != ''
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TREBUCHET_ARCH_DEPS: ${{ needs.plan.outputs.arch-deps }}
+          TREBUCHET_CARGO_PACKAGE: ${{ inputs.cargo-package }}
+          TREBUCHET_DESCRIPTION: ${{ inputs.description }}
+          TREBUCHET_MAINTAINER: ${{ inputs.maintainer }}
+        run: |
+          "$SCRIPTS/aur.sh"
       # The folder for the release, whole: the package, the tarball, and
       # whatever the build command put there itself.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

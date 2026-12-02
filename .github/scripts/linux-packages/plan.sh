@@ -4,11 +4,14 @@
 # exclude.
 #
 # Reads the inputs from the environment (TREBUCHET_*) and writes `matrix`,
-# `binary`, `package-version`, `plugins` and `plugin-ids` to $GITHUB_OUTPUT,
-# or to standard output when that is not set. `plugins` is the call's list
-# of plugin packages on one line, `[]` where the call names none, and
-# `plugin-ids` their ids with spaces between them, for the smoke test, which
-# has no jq.
+# `binary`, `package-version`, `plugins`, `plugin-ids` and `arch-deps` to
+# $GITHUB_OUTPUT, or to standard output when that is not set. `plugins` is
+# the call's list of plugin packages on one line, `[]` where the call names
+# none, and `plugin-ids` their ids with spaces between them, for the smoke
+# test, which has no jq. `arch-deps` is the `arch` entry of runtime-deps on
+# one line, the Arch names of the app's dependencies for its AUR package
+# (docs/aur.md), and empty where the call has no such entry: the app then
+# has not asked for an AUR package.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +37,7 @@ runner_x64="${TREBUCHET_RUNNER_X64:-}"
 runner_arm64="${TREBUCHET_RUNNER_ARM64:-}"
 plugins="${TREBUCHET_PLUGINS:-}"
 plugins_dir="${TREBUCHET_PLUGINS_DIR:-}"
+maintainer="${TREBUCHET_MAINTAINER:-}"
 
 [ -n "$runtime_deps" ] || runtime_deps='{}'
 [ -n "$build_deps" ] || build_deps='{}'
@@ -81,22 +85,45 @@ esac
 tilde='~'
 package_version="${version/-/$tilde}"
 
-# check_deps NAME JSON: a map of dependencies per distro or target, as
-# runtime-deps and build-deps are, and as a plugin's own runtime-deps.
+# check_deps NAME JSON [EXTRA_KEY]: a map of dependencies per distro or
+# target, as runtime-deps and build-deps are, and as a plugin's own
+# runtime-deps. EXTRA_KEY is one more key the map may have.
 check_deps() {
-  local name="$1" value="$2" unknown bad
+  local name="$1" value="$2" extra="${3:-}" unknown bad
   jq -e 'type == "object" and all(.[]; type == "array" and all(.[]; type == "string"))' <<< "$value" > /dev/null 2>&1 \
     || die "$name is a JSON object of lists of strings, such as {\"debian\": [\"libfoo1\"], \"fedora\": [\"foo-libs\"]}"
   # A key is a distro (debian) or one target (debian-12).
-  unknown="$(jq -r --argjson deps "$value" \
-    '[.targets[].id] as $ids | ($ids + ($ids | map(sub("-[^-]*$"; "")))) as $known
+  unknown="$(jq -r --argjson deps "$value" --arg extra "$extra" \
+    '[.targets[].id] as $ids | ($ids + ($ids | map(sub("-[^-]*$"; ""))) + [$extra]) as $known
      | $deps | keys | map(select(. as $key | $known | index($key) | not)) | join(", ")' "$targets")"
   [ -z "$unknown" ] || die "$name: unknown key(s) $unknown; a key is a distro or a target id of targets.json"
   bad="$(jq -r '[.[][] | select(test("^[A-Za-z0-9/][A-Za-z0-9+._:()<>=|~/ -]*$") | not)] | join(", ")' <<< "$value")"
   [ -z "$bad" ] || die "$name: not a package name or dependency: $bad"
 }
-check_deps runtime-deps "$runtime_deps"
+# runtime-deps has one key that is no target of targets.json: `arch`, the
+# Arch names of the app's dependencies. No package is built from it here;
+# it goes with the tarball onto the release, for the publisher's AUR
+# package of that tarball (docs/aur.md). An app without the key has not
+# asked for one.
+check_deps runtime-deps "$runtime_deps" arch
 check_deps build-deps "$build_deps"
+arch_deps=""
+if jq -e 'has("arch")' <<< "$runtime_deps" > /dev/null; then
+  # A cargo build names the maintainer of its AUR package in its crate. A
+  # prebuilt folder has only the call, and its default there, the owner's
+  # name, is no address: the PKGBUILD's first line and the commits on the
+  # AUR need one.
+  if [ "$build" = prebuilt ] && [[ ! "$maintainer" =~ ^[^\<\>@[:cntrl:]]+\ \<[^\<\>@\ [:cntrl:]]+@[^\<\>@\ [:cntrl:]]+\>$ ]]; then
+    die "runtime-deps: arch with build: prebuilt needs maintainer, as Name <address>"
+  fi
+  # A name as pacman takes it, with a version it has to have where one is
+  # given: glibc, gtk4>=4.14.
+  bad="$(jq -r '[.arch[] | select(test("^[a-z0-9@_+][a-z0-9@._+-]*((<|<=|=|>=|>)[0-9A-Za-z][0-9A-Za-z.:+_~-]*)?$") | not)] | join(", ")' <<< "$runtime_deps")"
+  [ -z "$bad" ] || die "runtime-deps: arch: not an Arch package name or dependency: $bad"
+  twice="$(jq -r '.arch | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' <<< "$runtime_deps")"
+  [ -z "$twice" ] || die "runtime-deps: arch: named more than once: $twice"
+  arch_deps="$(jq -c '.arch' <<< "$runtime_deps")"
+fi
 jq -e 'all(.[][]; test("^[A-Za-z0-9][A-Za-z0-9+._-]*$"))' <<< "$build_deps" > /dev/null \
   || die "build-deps: package names only, without version constraints"
 
@@ -172,9 +199,13 @@ fi
   echo "package-version=$package_version"
   echo "plugins=$plugins"
   echo "plugin-ids=$(jq -r 'map(.id) | join(" ")' <<< "$plugins")"
+  echo "arch-deps=$arch_deps"
 } >> "${GITHUB_OUTPUT:-/dev/stdout}"
 
 echo "$app $version ($build): $(jq -r 'map("\(.target)/\(.arch)") | join(", ")' <<< "$matrix")"
 if [ "$plugins" != "[]" ]; then
   echo "plugin packages, installed under $plugins_dir: $(jq -r --arg app "$app" 'map("\($app)-plugin-\(.id)") | join(", ")' <<< "$plugins"), and $app-plugins for all of them"
+fi
+if [ -n "$arch_deps" ]; then
+  echo "an AUR package is asked for: the tarballs go onto the release with $app-$version-linux-<arch>.aur.json beside each"
 fi
