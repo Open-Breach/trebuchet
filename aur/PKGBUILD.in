@@ -1,0 +1,55 @@
+# Maintainer: @maintainer@
+#
+# @app@, as the archive its release carries, repackaged. This file is
+# written by the publisher of @publisher@ from aur/PKGBUILD.in there, on
+# every release of @app@. A change made here is gone with the next one.
+
+_app=@app@
+_binary=@binary@
+pkgname=@app@-bin
+pkgver=@version@
+pkgrel=@pkgrel@
+pkgdesc=@description@
+arch=('x86_64' 'aarch64')
+url=@url@
+license=(@license@)
+depends=(@depends@)
+provides=("$_app=$pkgver")
+conflicts=("$_app")
+# The files stay the ones of the archive, byte for byte.
+options=('!strip' '!debug')
+source_x86_64=(@source_x86_64@)
+source_aarch64=(@source_aarch64@)
+sha256sums_x86_64=(@sha256_x86_64@)
+sha256sums_aarch64=(@sha256_aarch64@)
+# The one folder each archive unpacks to.
+_folder_x86_64="$_app-$pkgver-linux-x64"
+_folder_aarch64="$_app-$pkgver-linux-arm64"
+
+package() {
+  local _folder="_folder_$CARCH" _part _text
+
+  # The archive's folder as it is, and its command on the PATH.
+  install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+  cp -a --no-preserve=ownership "$srcdir/${!_folder}" "$pkgdir/opt/$_app"
+  ln -s "/opt/$_app/$_binary" "$pkgdir/usr/bin/$_binary"
+
+  # The desktop entry and the icons go where the desktop looks for them. An
+  # archive without them, an app without a window, has neither.
+  for _part in applications icons; do
+    if [ -d "$pkgdir/opt/$_app/share/$_part" ]; then
+      install -d "$pkgdir/usr/share"
+      mv "$pkgdir/opt/$_app/share/$_part" "$pkgdir/usr/share/$_part"
+    fi
+  done
+  if [ -d "$pkgdir/opt/$_app/share" ]; then
+    rmdir --ignore-fail-on-non-empty "$pkgdir/opt/$_app/share"
+  fi
+
+  # The licence texts at the top of the archive.
+  for _text in "$pkgdir/opt/$_app"/LICEN[CS]E* "$pkgdir/opt/$_app"/COPYING*; do
+    if [ -f "$_text" ]; then
+      install -Dm644 "$_text" "$pkgdir/usr/share/licenses/$pkgname/${_text##*/}"
+    fi
+  done
+}
