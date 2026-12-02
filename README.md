@@ -7,7 +7,7 @@ Trebuchet is the distribution repository of [Open-Breach](https://github.com/Ope
 It does two jobs:
 
 - **Build.** Reusable GitHub Actions workflows that every Open-Breach app calls from its own release workflow to produce its Linux, macOS and Windows packages the same way.
-- **Publish.** One publisher that maintains the shared apt and dnf repositories and the Rick plugin registry on `get.openbreach.dev`.
+- **Publish.** One publisher that maintains the shared apt and dnf repositories and the Rick plugin registry on `get.openbreach.dev`, and each app's package on the AUR.
 
 Apps build, Trebuchet publishes.
 
@@ -25,6 +25,7 @@ Apps build, Trebuchet publishes.
 - [`docs/publisher.md`](docs/publisher.md) is for whoever runs the publisher: what starts it, its secrets, what it does to the bucket and what to do when a run fails.
 - [`docs/repositories.md`](docs/repositories.md) describes the apt and dnf repositories: the target list, the layout, the scripts and how to run the tests.
 - [`docs/registry.md`](docs/registry.md) describes the plugin registry: what an app attaches to a release, the signed list, how to verify it, and the scripts.
+- [`docs/aur.md`](docs/aur.md) describes the AUR package, `<app>-bin`: how an app asks for it, what the publisher makes and pushes, the switch, and how a publish is repeated or taken back.
 - [`CLAUDE.md`](CLAUDE.md) holds the rules for agents and contributors working in this repo.
 
 ## Layout
@@ -34,6 +35,7 @@ Apps build, Trebuchet publishes.
 - `apt/`, `rpm/`: the scripts that build the repository indexes.
 - `install.sh`: the one-line installer served from `get.openbreach.dev`.
 - `registry/`: the scripts behind the plugin registry.
+- `aur/`: the template of the AUR package, the scripts that render and push it, and the AUR's pinned host key.
 - `keys/`: the public signing keys.
 - `docs/`: the spec and the documentation.
 - `tests/`: the fixture package and the tests CI runs.

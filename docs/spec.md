@@ -34,15 +34,16 @@ Not pursued: official Debian or Fedora inclusion (too much work for the crate co
 
 ### Roles
 
-- **Reusable workflows** that app repos call with `workflow_call`. One per platform: `linux-packages.yml`, `macos-dmg.yml`, `windows-installer.yml`, plus `aur-publish.yml` and `winget-publish.yml`. Inputs are the app name, binary name, version, desktop file and icon paths (optional, Gossip has none at first), package description, runtime dependencies per distro, and either a cargo build or a prebuilt artifact folder (flowcpt).
-- **Publisher** for the shared state. One workflow, triggered by `repository_dispatch` from an app's release, that fetches the new packages from the app's GitHub Release, rebuilds the apt and dnf indexes over the whole pool, signs them, and syncs to the bucket. A `concurrency` group serialises publishes so two apps never rebuild the indexes at the same time.
-- **Home of the shared files**: the scripts behind the plugin registry index, the install script, the public GPG key, the registry's public signing key, the install docs with the derivatives table, the Homebrew tap formula templates and the AUR PKGBUILD templates.
+- **Reusable workflows** that app repos call with `workflow_call`. One per platform: `linux-packages.yml`, `macos-dmg.yml`, `windows-installer.yml`, plus `winget-publish.yml`. There is no workflow of its own for the AUR: the push is a step of the publisher (4.6). Inputs are the app name, binary name, version, desktop file and icon paths (optional, Gossip has none at first), package description, runtime dependencies per distro, and either a cargo build or a prebuilt artifact folder (flowcpt).
+- **Publisher** for the shared state. One workflow, triggered by `repository_dispatch` from an app's release, that fetches the new packages from the app's GitHub Release, rebuilds the apt and dnf indexes over the whole pool, signs them, and syncs to the bucket. In the same run it keeps the plugin registry (7.4) and pushes the app's AUR package (4.6). A `concurrency` group serialises publishes so two apps never rebuild the indexes at the same time, and two releases never overtake each other on the AUR.
+- **Home of the shared files**: the scripts behind the plugin registry index, the install script, the public GPG key, the registry's public signing key, the install docs with the derivatives table, the Homebrew tap formula templates, and for the AUR the PKGBUILD template, the same for every app, and the AUR's host key.
 
 ### Layout
 
 - `.github/workflows/` — reusable workflows and the publisher.
 - `apt/`, `rpm/` — scripts that build indexes (`apt-ftparchive`, `createrepo_c`) and sign them.
 - `registry/` — the scripts that merge a release's plugins into the registry index, take a yanked release out of it, and sign it. The index itself is not in the repository; it lives in the bucket (7.2).
+- `aur/` — the PKGBUILD template, the scripts that render it for a release and push it, and the AUR's host key (4.6).
 - `install.sh` — one-line installer (see 4.5).
 - `keys/` — the public GPG key of the package repositories and the public key the registry index is signed with.
 - `docs/` — install instructions per platform.
@@ -52,14 +53,14 @@ Not pursued: official Debian or Fedora inclusion (too much work for the crate co
 1. Developer bumps the version, updates the README, merges to `main`, pushes tag `vX.Y.Z`.
 2. The app's release workflow calls the reusable workflows. Each produces its artifacts, attests them (*Build attestations*, below) and attaches them to a GitHub Release for the tag. Guards from the Rick and Meeseeks specs stay: tagged commit on `main`, tag equals `Cargo.toml` version and README status line, desktop file validates.
 3. The app's workflow sends a `repository_dispatch` to `Open-Breach/trebuchet` with the app name, version and release URL.
-4. The publisher pulls the packages, republishes the repos, writes the app's latest version into the registry index and adds the release's plugins to it when the release carries any (7.4), and bumps the AUR package, Homebrew cask and winget manifest.
+4. The publisher pulls the packages, republishes the repos, writes the app's latest version into the registry index and adds the release's plugins to it when the release carries any (7.4), pushes the AUR package when the release carries the files for one (4.6), and bumps the Homebrew cask and winget manifest.
 
 ### Build attestations
 
 A build attestation is a record, signed by GitHub and kept publicly with the repository, that says: this file was built by this workflow, in this repository, from this commit. Nobody holds a key for it.
 
-- **Who attests.** The workflow run that builds a file attests it, and only that run: a file fetched from a release, or built by another run, is never attested. A reusable workflow of this repository attests everything it builds or hands out for the release: `linux-packages.yml` the debs, the rpms, the archive and what a build adds to its output folder (4.2), and `macos-dmg.yml` and `windows-installer.yml` their artefacts when they exist. What a build puts aside for its smoke test is not a release file and is not attested. What an app still builds in its own workflow, that workflow attests.
-- **The publisher attests nothing.** It builds nothing. What it writes is signed otherwise: the repository indexes with the GPG key (4.4), the registry index with its own key (7.5).
+- **Who attests.** The workflow run that builds a file attests it, and only that run: a file fetched from a release, or built by another run, is never attested. A reusable workflow of this repository attests everything it builds or hands out for the release: `linux-packages.yml` the debs, the rpms, the archive, the details for an AUR package beside it (4.6) and what a build adds to its output folder (4.2), and `macos-dmg.yml` and `windows-installer.yml` their artefacts when they exist. What a build puts aside for its smoke test is not a release file and is not attested. What an app still builds in its own workflow, that workflow attests.
+- **The publisher attests nothing.** It builds nothing. What it writes is signed otherwise: the repository indexes with the GPG key (4.4), the registry index with its own key (7.5). The PKGBUILD it pushes to the AUR carries no signature: the AUR takes it from the account's key, and the package holds its downloads to the SHA-256 of the attested archives (4.6).
 - **How.** The step is `actions/attest` with the files as its `subject-path`. The job needs the permissions `id-token: write` and `attestations: write`. A reusable workflow cannot give itself more than its caller has, so the calling job grants both, beside the `contents` permission it grants already; `docs/` says so for each workflow.
 - **Private repositories.** GitHub offers attestations to private repositories on its Enterprise Cloud plan only. A workflow here skips the step when the calling repository is private, so flowcpt's packages carry none.
 - **Verifying.** The attestation is found through the app's repository, and its signer is the workflow that made it. For a file a workflow of this repository built, the signer has to be named:
@@ -82,7 +83,7 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 - Prebuilt-artifact apps (flowcpt): the workflow takes a folder and wraps it with `nfpm` into deb and rpm. Runtime dependencies are declared per distro in the app's call.
 - Smoke test in every job: install the package in a fresh container of the same image, run the binary with `--version`, validate the desktop file with `desktop-file-validate` if present. A call may name one more command, of the app's own, that runs there after the install and again for the unpacked tarball. On arm64 this is the only test until someone has hardware.
 - A build hands files on through two folders, and the two never mix. The first answers question 18 of issue 1. The second answers question 19, on 2026-11-20: files that only the smoke test needs get a folder of their own.
-  - **The output folder**, `TREBUCHET_DIST`: the package, the tarball, and what the build adds for the release, such as Rick's plugin files from the tarball's build. Every file in it is a release file: it is uploaded, handed to the smoke test, and for a release attested and attached.
+  - **The output folder**, `TREBUCHET_DIST`: the package, the tarball, the details for an AUR package beside the tarball where the app asks for one (4.6), and what the build adds for the release, such as Rick's plugin files from the tarball's build. Every file in it is a release file: it is uploaded, handed to the smoke test, and for a release attested and attached.
   - **The test folder**, `TREBUCHET_SMOKE_FILES`: what only the app's smoke command needs, such as a test program compiled with the build. It travels as an artifact of its own, from a build job to the smoke test of the same target and no further. The job that attests and attaches takes the output folders only, so nothing of a test folder reaches a release or gets an attestation.
 
 ### 4.3 Plugins as packages
@@ -108,8 +109,15 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 
 ### 4.6 Arch
 
-- AUR only, no self-hosted pacman repo. Packages `rick-bin`, `meeseeks-bin`, `gossip-bin`, each a PKGBUILD that downloads the release tarball for the running architecture from GitHub, verifies the checksum and installs the files. Closed-source apps set `license=('custom')` and ship their licence text.
-- The publisher pushes the updated PKGBUILD and `.SRCINFO` on every release through the AUR SSH key. Arch derivatives (Manjaro, EndeavourOS, CachyOS) use the same packages.
+- AUR only, no self-hosted pacman repo. Packages `rick-bin`, `meeseeks-bin`, `gossip-bin`, each a PKGBUILD that downloads the release tarball for the running architecture from GitHub, verifies the checksum and installs the files. Closed-source apps set `license=('custom')` and ship their licence text. Arch derivatives (Manjaro, EndeavourOS, CachyOS, Omarchy) use the same packages.
+- The points below were decided on 2026-12-02 (issue 20). `docs/aur.md` has the details.
+- **An app's Arch details come through `linux-packages.yml`.** The app adds an `arch` entry to the `runtime-deps` of its call, with the Arch names of its runtime dependencies. That entry is how an app asks for an AUR package. The two jobs that make the tarballs each write a file beside theirs, `<app>-<version>-linux-<arch>.aur.json`: the dependencies, the description, the licence, the home page and the maintainer the build knows, and the name, the size and the SHA-256 of that tarball. The files go onto the release with the tarballs, attested, and the publisher reads them. Nothing about an app is written into the distribution repository.
+- **One template for every app**, `aur/PKGBUILD.in`. It gives `<app>-bin` for `x86_64` and `aarch64`, with one source per architecture and its SHA-256, and `provides` and `conflicts` naming `<app>`. `.SRCINFO` is generated by `makepkg --printsrcinfo` and never written by hand.
+- **The files go to `/opt/<app>`**, the tarball's layout kept as it is: binary, libraries and `plugins/` together, with a link to the binary in `/usr/bin`. The desktop entry, the icons and the licence go to their standard places; an app without a window has no entry and no icons.
+- **The push is a step of the publisher**, in `publish.yml`, in the same run and `concurrency` group as the rest, after the repositories and the registry are synced. There is no workflow of its own for it: the AUR key lives in the distribution repository only, and two releases cannot overtake each other. The step checks the two tarballs of the release against the sums the package names before anything is pushed. The first push creates the package. Publishing the same version again changes nothing; a changed package for the same version raises `pkgrel`.
+- **The switch.** The publisher pushes only where the repository variable `PUBLISH_AUR` is `true`. Without it a run renders the PKGBUILD and `.SRCINFO`, keeps them as an artifact and pushes nothing.
+- **The host key** of `aur.archlinux.org` is pinned from the committed `aur/known_hosts`. A host with another key is not spoken to.
+- **The account** is registered with `packages@openbreach.dev`, the address of the deb and rpm maintainer line. Its SSH key is section 9's.
 
 ### 4.7 NixOS
 
@@ -259,7 +267,7 @@ This section is the one place that names secrets; the apps' specs point here and
 - **Apple**, as organisation secrets or in each Mac-building app's repository; the app's call hands them to `macos-dmg.yml`, since a reusable workflow sees only the secrets its caller passes:
   - `MACOS_CERT_P12`: the Developer ID Application certificate, exported as `.p12` and base64-encoded, and `MACOS_CERT_PASSWORD`, its password.
   - `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` and `NOTARY_KEY_P8`: the App Store Connect API key for `notarytool`, its key id, its issuer id and the text of its `.p8` file.
-- **AUR** account and SSH key, in this repository. The secret is named here when the AUR step is built.
+- **AUR** (4.6), in this repository: an account on aur.archlinux.org registered with `packages@openbreach.dev`, and an SSH key pair made for it without a passphrase, for example `ssh-keygen -t ed25519 -C aur@openbreach.dev -f aur_key`. The public half is added to the account, the contents of the private key file are `AUR_SSH_PRIVATE_KEY`. The push itself waits for the variable `PUBLISH_AUR` set to `true`. Serge generates the key pair. No workflow, agent or contributor creates or sees the private key. The AUR's own host key is public and committed as `aur/known_hosts`.
 - **GitHub token** with permission to open pull requests against `winget-pkgs` and to push to the Homebrew tap, in this repository. Named here when those steps are built.
 - Depot: GitHub app enabled for the distribution repo and every consuming repo; arm64 runner labels configured.
 - Done: `openbreach.dev` on Cloudflare, bucket created, `get.openbreach.dev` attached.
@@ -278,6 +286,7 @@ This section is the one place that names secrets; the apps' specs point here and
 - Whether the install script also handles AUR helpers on Arch or just points to the AUR page.
 - Meeseeks on Debian 12 once a GTK floor decision is revisited.
 - Listing plugins that are not built in Rick's workspace (7.1). Needs a plugin boundary in Rick that survives a Rick release: a stable ABI or the WASM host.
+- The AUR package of an app that comes as a prebuilt folder (4.6). `linux-packages.yml` knows no licence for one, so an `arch` entry is taken for a cargo build only; asked in issue 20.
 - Whether an install through the AUR, the Homebrew cask or winget counts as packaged for the update notice (7.6). Today it does not: none of them carries the `package` file, so the notice links to the release page.
 
 ## 12. Next steps
@@ -285,7 +294,7 @@ This section is the one place that names secrets; the apps' specs point here and
 1. Done 2026-11-18: `Open-Breach/trebuchet` created with this document as `docs/spec.md`.
 2. Generate the GPG key, create the AUR account, confirm Apple credentials, enable Depot.
 3. Implement `linux-packages.yml` and the publisher first, test them with Rick, then Meeseeks and Gossip. Done 2026-11-20 for `linux-packages.yml`: Rick's release workflow builds its Linux packages and tarballs through it, proven by dry runs that ended in draft releases. Remaining: the publisher's first run, which comes with Rick's first published release that carries packages; then Meeseeks and Gossip.
-4. Add the AUR, Homebrew and winget publish steps.
+4. Add the AUR, Homebrew and winget publish steps. The AUR part is built and switched off (issue 20, 2026-12-02): the `arch` entry and the details files in `linux-packages.yml`, the template and the scripts under `aur/`, the AUR steps of the publisher, and a test that builds, installs and removes the fixture's package in an Arch container and pushes to a stand-in for the AUR. Remaining for the AUR: an app whose release carries the details, the account and its key (section 9), and Serge's go, which is the repository variable `PUBLISH_AUR` set to `true`. Homebrew and winget are not started.
 5. Add the macOS and Windows reusable workflows for Rick.
 6. Add `flake.nix` to each Rust repo.
 7. Add the plugin registry: the publisher's side here (7.4, 7.5) and the plugin packages (4.3); Rick's side in the Rick repository. Built 2026-11-20 and switched off (issue 6): the registry scripts, the registry's steps in the publisher, and the plugin packages in `linux-packages.yml`; Rick's release names its nine Linux plugins as packages (Open-Breach/rick#302, in Rick's `dev`). The registry's key is proven: the workflow *registry key* signs a throwaway file with the two secrets and verifies it against `keys/registry.pub`. A dry run with a test key and a local server showed a list that Rick's client accepts, an `.rkp` it installs, a `rick-plugin-<id>` package that installs in a clean container, and a tampered list that is refused. Remaining: Serge's go, which is the repository variable `PUBLISH_PLUGINS` set to `true`; the first index then comes with the publisher's first run (step 3). Still open in issue 6: the dependencies of plugin packages, a dropped plugin's versions in the pool, and the AUR, Homebrew and winget installs (section 11).
