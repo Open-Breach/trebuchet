@@ -1,8 +1,8 @@
 # Maintainer: @maintainer@
 #
-# @app@, as the archive its release carries, repackaged. This file is
-# written by the publisher of @publisher@ from aur/PKGBUILD.in there, on
-# every release of @app@. A change made here is gone with the next one.
+# @app@ as the archive of its release, repackaged.
+# Written by the publisher of @publisher@, from aur/PKGBUILD.in
+# there, on every release. A change made here is gone with the next one.
 
 _app=@app@
 _binary=@binary@
