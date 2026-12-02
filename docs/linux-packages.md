@@ -69,7 +69,7 @@ jobs:
 | `smoke-command` | both | none | A command of the app's that the smoke test runs as well, with bash in `working-directory`. See [A smoke test of the app's own](#a-smoke-test-of-the-apps-own). |
 | `bundle-dir` | cargo | none | A folder the build lays out, with the binary at its top level and what belongs beside it. The tarball is made from it. Without it the binary alone is the bundle. |
 | `working-directory` | both | `.` | Directory of the app in the calling repository. The other paths are relative to it. |
-| `maintainer` | prebuilt | the repository's owner | The package's maintainer field. |
+| `maintainer` | prebuilt | the repository's owner | The package's maintainer field. With an `arch` entry in `runtime-deps` it is needed, as `Name <address>`. |
 | `runner-x64` | both | by the caller's owner, see [Runners](#runners) | Runner label for the x86-64 jobs, and for the two small jobs that plan the matrix and attach to the release. |
 | `runner-arm64` | both | by the caller's owner, see [Runners](#runners) | Runner label for the arm64 jobs. |
 
@@ -276,7 +276,7 @@ Arch gets an app from the AUR, as `<app>-bin`: the release's tarball, repackaged
 - **The files travel with the tarballs**: into the jobs' artifacts, and with `release-tag` onto the release, attested. The publisher finds them there.
 - **Without the key** nothing is written, and the app has no AUR package.
 
-`arch` is for a cargo build. A prebuilt folder comes without a licence the workflow knows, and a call with `build: prebuilt` and an `arch` entry is refused.
+A prebuilt folder asks the same way. It has no crate, so the description and the maintainer are the call's, and the call's `maintainer` has to be there as `Name <address>`. Its package names `Apache-2.0` as the licence, always ([`aur.md`](aur.md)).
 
 ## A smoke test of the app's own
 
@@ -427,7 +427,7 @@ An input wins over a variable, and a variable over the table. An input that is p
 
 ## Testing a change
 
-`.github/workflows/linux-packages-test.yml` calls the workflow with the app under `tests/fixture-app`, once as a cargo build with every input and once as a prebuilt folder with the fewest. The cargo build names two plugins: every smoke test installs their packages on top of the main one, and the smoke command finds each in its folder and none of them before. The cargo build adds a file to the uploaded folder in the tarball's job, and its smoke command checks that the file is there and in no other job. Every build of it also puts a file aside for the smoke test: the smoke command checks that it arrived in the test's folder and not among the files for the release, and a last job gathers the artifacts as a release would and fails if anything but a package, a tarball or an added file is among them. The cargo build also asks for an AUR package: the last job checks that the details of both architectures are among the artifacts and describe the tarballs of their own jobs. It runs when the workflow, its scripts, `targets.json` or the fixture change, and by hand from the Actions tab. It needs no secret and attaches nothing.
+`.github/workflows/linux-packages-test.yml` calls the workflow with the app under `tests/fixture-app`, once as a cargo build with every input and once as a prebuilt folder with few. The cargo build names two plugins: every smoke test installs their packages on top of the main one, and the smoke command finds each in its folder and none of them before. The cargo build adds a file to the uploaded folder in the tarball's job, and its smoke command checks that the file is there and in no other job. Every build of it also puts a file aside for the smoke test: the smoke command checks that it arrived in the test's folder and not among the files for the release, and a last job gathers the artifacts as a release would and fails if anything but a package, a tarball or an added file is among them. Both calls also ask for an AUR package: a job after each checks that the details of both architectures are among the artifacts and describe the tarballs of their own jobs, from the crate for the cargo build and from the call for the prebuilt folder. It runs when the workflow, its scripts, `targets.json` or the fixture change, and by hand from the Actions tab. It needs no secret and attaches nothing.
 
 The test names no runners, so in a fork it runs on GitHub's runners by the rule above, with nothing to set.
 

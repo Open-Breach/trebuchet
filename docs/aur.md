@@ -46,19 +46,19 @@ That entry is how an app asks for an AUR package. An app without it has none, an
 }
 ```
 
-| Field | Where it comes from |
-| --- | --- |
-| `app`, `version`, `binary` | The call. |
-| `description` | The one line the rpm carries as its summary: `package.metadata.generate-rpm.summary` of the crate with the packaging metadata, or its `description`. |
-| `license` | The crate's `license`, an SPDX expression. |
-| `url` | The crate's `homepage`, or its `repository`; without either, the repository the app is built in. |
-| `maintainer` | `package.metadata.deb.maintainer`, or the crate's first author, as `Name <address>`. |
-| `depends` | The `arch` entry of the call's `runtime-deps`, as it is. |
-| `arch`, `archive`, `size`, `sha256` | The tarball this very job made: the architecture as Arch names it, the file's name, its size in bytes and its SHA-256. |
+| Field | A cargo build | A prebuilt folder |
+| --- | --- | --- |
+| `app`, `version`, `binary` | The call. | The call. |
+| `description` | The one line the rpm carries as its summary: `package.metadata.generate-rpm.summary` of the crate with the packaging metadata, or its `description`. | The call's `description`. |
+| `license` | The crate's `license`, an SPDX expression. | `Apache-2.0`, always. |
+| `url` | The crate's `homepage`, or its `repository`; without either, the repository the app is built in. | The repository the app is built in. |
+| `maintainer` | `package.metadata.deb.maintainer`, or the crate's first author, as `Name <address>`. | The call's `maintainer`, which has to be `Name <address>`. |
+| `depends` | The `arch` entry of the call's `runtime-deps`, as it is. | The same. |
+| `arch`, `archive`, `size`, `sha256` | The tarball this very job made: the architecture as Arch names it, the file's name, its size in bytes and its SHA-256. | The same. |
 
 Everything but the last row is the same in both files. `schema` goes up only for a change an old publisher cannot ignore.
 
-The entry is for a cargo build. A prebuilt folder comes without a licence the workflow knows, so a call with `build: prebuilt` and an `arch` entry is refused.
+**A prebuilt folder is packaged as Apache-2.0.** The workflow knows no licence for a folder it did not build, and Apache-2.0 is the one decided for every prebuilt folder (issue 20, 2026-12-02). No input changes it. An app under another licence would be declared wrongly by it.
 
 ## The package
 
@@ -68,7 +68,7 @@ The entry is for a cargo build. A prebuilt folder comes without a licence the wo
 - **The tarball's folder goes to `/opt/<app>`**, as it is: the binary, what sits beside it, and `plugins/`. The files keep the modes the tarball gives them, and they are not stripped: they stay the files of the attested archive.
 - **The command**: `/usr/bin/<binary>` is a link to `/opt/<app>/<binary>`.
 - **The desktop entry and the icons** move out of the folder to where the desktop looks for them: the tarball's `share/applications` to `/usr/share/applications`, its `share/icons` to `/usr/share/icons`. An app without a window has neither, and the package then has neither. Whatever else the tarball has under `share/` stays in `/opt/<app>/share`.
-- **The licence text**: every file at the top of the tarball named `LICENSE*`, `LICENCE*` or `COPYING*` is also installed under `/usr/share/licenses/<app>-bin/`.
+- **The licence texts** are also installed under `/usr/share/licenses/<app>-bin/`, under the names the tarball gives them: every file at the top of the tarball with `license` or `licence` in its name, in any case, or named `COPYING*`, and the tarball's folder `licenses/` or `licences/` with everything in it. For a tarball with `LICENSE`, `THIRD-PARTY-LICENSES.md` and `licenses/pdfium/…` that is all three. They stay in `/opt/<app>` as well, where the app may read them.
 - **`provides` and `conflicts`** name `<app>`, so the package stands for a package of that name and does not install beside one.
 - **`pkgrel`** is 1 for a version's first publish; see [A changed package](#a-changed-package).
 
@@ -85,6 +85,8 @@ On the built package namcap reports one error, for every app: `ELF files outside
 ### An install by another way in the same place
 
 `/opt/<app>` is also where the prebuilt-folder path of `linux-packages.yml` puts a deb or an rpm, and where an install that did not come from a package can sit. pacman replaces no file it does not own: where a file of the package is already there, it stops before it installs anything and names the file. A folder `/opt/<app>` that holds other names than the package's is left as it is, and the package's files are put beside them.
+
+That the package overwrites nothing is what it is held to; it does not refuse a folder for holding something else (decided on issue 20, 2026-12-02). What an app that finds itself installed this way then offers its user is the app's own matter.
 
 ## What a run does
 
@@ -108,10 +110,10 @@ Switching it on is one setting: *Settings*, *Secrets and variables*, *Actions*, 
 
 ### Before the first push
 
-1. **The account.** An AUR account, registered with the address of the packages' maintainer line. The account that pushes a package first is its maintainer.
+1. **The account.** An AUR account, registered with the address of the packages' maintainer line. The account that pushes a package first is its maintainer. On 2026-12-02 the AUR took no new registrations, so there is no account yet and the switch stays off.
 2. **The key.** An SSH key pair made for it, without a passphrase, for example `ssh-keygen -t ed25519 -C aur@openbreach.dev -f aur_key`. The public half goes into the AUR account, the private half into this repository's secret `AUR_SSH_PRIVATE_KEY`: the whole contents of the file, first and last line included. No workflow, agent or contributor creates or sees the private key.
 3. **The names.** `<app>-bin` and `<app>` have to be free on the AUR, or be Open-Breach's.
-4. **Read a rendering.** A run with the switch off leaves the two files as an artifact. They are what the first push would put up.
+4. **Read a rendering.** A run with the switch off leaves the two files as an artifact. They are what the first push would put up. The first such run is the one an app's release starts itself, for the first release built with the `arch` entry.
 5. **Set `PUBLISH_AUR` to `true`**, and run the publisher by hand for the release. Its summary says what was pushed.
 6. **Look at** `https://aur.archlinux.org/packages/<app>-bin`, and install the package on a machine: `yay -S <app>-bin`.
 
@@ -153,8 +155,8 @@ The AUR's repository holds `PKGBUILD` and `.SRCINFO` and nothing else. A file so
 
 The AUR holds one version of a package: the last one pushed. There is no taking a version back while the one before stays.
 
-- **To put the version before back**, run the publisher by hand for that release. The AUR then names it again. Nobody who has the newer one goes back by it: pacman does not go back by itself.
-- **So a run for an older release sets the AUR back to it**, whatever the reason for the run. After publishing an older release again, publish the newest one again as well.
+- **To put the version before back**, run the publisher by hand for that release. The AUR then names it again. That is the way a publish is taken back (decided on issue 20, 2026-12-02). Nobody who has the newer one goes back by it: pacman does not go back by itself.
+- **So a run for an older release sets the AUR back to it**, whatever the reason for the run. After publishing an older release again for another reason, publish the newest one again as well.
 - **The cure for a bad release is a new version with the fix**, as in the repositories and the registry.
 - **To take a package off the AUR altogether**, file a deletion request on its AUR page, from the maintainer's account. Nothing in this repository does that.
 
