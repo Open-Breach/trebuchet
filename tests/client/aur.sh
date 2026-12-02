@@ -101,8 +101,21 @@ grep -qE "^Conflicts With +: $app\$" /tmp/info || fail "the package does not con
 # no longer in the folder.
 [ -x "/opt/$app/$binary" ] || fail "no /opt/$app/$binary"
 [ "$(readlink "/usr/bin/$binary")" = "/opt/$app/$binary" ] || fail "/usr/bin/$binary is not a link to /opt/$app/$binary"
-[ -n "$(find /usr/share/licenses/"$package" -type f 2> /dev/null)" ] || fail "no licence text under /usr/share/licenses/$package"
 tar -tzf "$work/$app-$version-linux-x64.tar.gz" > /tmp/tarball
+# The licence texts: every file at the top of the tarball that is named for
+# a licence, and the tarball's folder of licence texts whole. Those and no
+# other file, under the names they have in the tarball; and they stay in
+# /opt/<app> as well.
+sed -n 's|^[^/]*/||p' /tmp/tarball | grep -v '/$' \
+  | grep -iE '^([^/]*licen[cs]e[^/]*|copying[^/]*|licen[cs]es/.+)$' | sort > /tmp/licences-expected || true
+[ -s /tmp/licences-expected ] || fail "the tarball has no licence text"
+(cd "/usr/share/licenses/$package" && find . -type f | sed 's|^\./||' | sort) > /tmp/licences-installed
+diff /tmp/licences-expected /tmp/licences-installed || fail "the licence texts under /usr/share/licenses/$package are not the tarball's"
+while IFS= read -r text; do
+  cmp -s "/opt/$app/$text" "/usr/share/licenses/$package/$text" || fail "$text under /usr/share/licenses/$package is not the one in /opt/$app"
+  [ "$(stat -c %a "/usr/share/licenses/$package/$text")" = 644 ] || fail "$text is installed with mode $(stat -c %a "/usr/share/licenses/$package/$text")"
+done < /tmp/licences-expected
+echo "licence texts: $(tr '\n' ' ' < /tmp/licences-expected)"
 if grep -q '/share/applications/.' /tmp/tarball; then
   grep -q '^/usr/share/applications/.*\.desktop$' /tmp/files || fail "the tarball has a desktop entry and the package installs none"
   grep -q '^/usr/share/icons/hicolor/.*/apps/.' /tmp/files || fail "the tarball has icons and the package installs none"

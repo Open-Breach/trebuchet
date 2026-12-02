@@ -46,10 +46,18 @@ package() {
     rmdir --ignore-fail-on-non-empty "$pkgdir/opt/$_app/share"
   fi
 
-  # The licence texts at the top of the archive.
-  for _text in "$pkgdir/opt/$_app"/LICEN[CS]E* "$pkgdir/opt/$_app"/COPYING*; do
-    if [ -f "$_text" ]; then
-      install -Dm644 "$_text" "$pkgdir/usr/share/licenses/$pkgname/${_text##*/}"
+  # The licence texts, also where a system keeps them: every file at the
+  # top of the archive that is named for a licence, and the archive's
+  # folder of licence texts with what is in it.
+  while IFS= read -r -d '' _text; do
+    install -Dm644 "$_text" "$pkgdir/usr/share/licenses/$pkgname/${_text##*/}"
+  done < <(find "$pkgdir/opt/$_app" -maxdepth 1 -type f \
+    \( -iname '*license*' -o -iname '*licence*' -o -iname 'copying*' \) -print0)
+  for _part in licenses licences; do
+    if [ -d "$pkgdir/opt/$_app/$_part" ]; then
+      while IFS= read -r -d '' _text; do
+        install -Dm644 "$_text" "$pkgdir/usr/share/licenses/$pkgname/$_part/${_text#"$pkgdir/opt/$_app/$_part/"}"
+      done < <(find "$pkgdir/opt/$_app/$_part" -type f -print0)
     fi
   done
 }
