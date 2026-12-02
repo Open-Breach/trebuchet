@@ -3,9 +3,11 @@
 # workflow cannot know about an app. It runs in the fresh container, in this
 # directory of a checkout, once after the package is installed, once more
 # for the unpacked tarball, and a last time after the plugin packages are
-# installed, and is told which.
+# installed, and is told which. The test of the AUR package runs it a
+# fourth way, in an Arch container after `pacman -U` (tests/test-aur.sh).
 #
-#   TREBUCHET_SMOKE        package, tarball or plugins
+#   TREBUCHET_SMOKE        package, tarball or plugins; arch for the AUR
+#                          package
 #   TREBUCHET_SMOKE_DIR    the unpacked tarball; empty for the package
 #   TREBUCHET_DIST         the files the build job uploaded for the release
 #   TREBUCHET_SMOKE_FILES  the files the build job put aside for this test
@@ -39,7 +41,15 @@ case "$what" in
     root="${TREBUCHET_SMOKE_DIR:?}"
     out="$("$root/trebuchet-fixture" --version)"
     ;;
-  *) fail "TREBUCHET_SMOKE is '$what', neither package, tarball nor plugins" ;;
+  arch)
+    # The AUR package: the tarball's folder under /opt, and the command on
+    # the PATH a link to the binary in it.
+    [ -z "${TREBUCHET_SMOKE_DIR:-}" ] || fail "TREBUCHET_SMOKE_DIR is set for the AUR package"
+    root=/opt/trebuchet-fixture
+    [ "$(readlink /usr/bin/trebuchet-fixture)" = "$root/trebuchet-fixture" ] || fail "/usr/bin/trebuchet-fixture is not a link to the binary in $root"
+    out="$(trebuchet-fixture --version)"
+    ;;
+  *) fail "TREBUCHET_SMOKE is '$what', neither package, tarball, plugins nor arch" ;;
 esac
 echo "$out"
 
@@ -48,7 +58,7 @@ echo "$out"
 # folder beside the binary, from this target's build, with its modes.
 plugins="$root/plugins"
 case "$what" in
-  package | tarball)
+  package | tarball | arch)
     [ ! -e "$plugins" ] || fail "$plugins is there before any plugin package is installed"
     ;;
   plugins)
@@ -66,6 +76,13 @@ esac
 grep -qx "bundled for $target $arch" "$root/data/greeting.txt" \
   || fail "$root/data/greeting.txt is not this target's"
 [ -f "$root/data/NOTICE.txt" ] || fail "no NOTICE.txt beside the data"
+
+# The AUR package is made from a release's tarball by the publisher, not by
+# a build job: there is no folder of a build to look into.
+if [ "$what" = arch ]; then
+  echo "fixture smoke test passed for the AUR package"
+  exit 0
+fi
 
 # The file the build adds to the uploaded folder where its build is also the
 # tarball, and nowhere else.
