@@ -60,7 +60,9 @@ jobs:
   # for it in the test's folder and not among the files for the release.
   # Two plugins are packages of their own, the second with a dependency of
   # its own: the smoke test installs them on top of the main package, and
-  # the smoke command finds them in their folders.
+  # the smoke command finds them in their folders. The call also asks for
+  # an AUR package, with an `arch` entry among its dependencies: the two
+  # jobs that make the tarballs write the details for it beside them.
   cargo:
     needs: notice
     uses: ./.github/workflows/linux-packages.yml
@@ -85,7 +87,8 @@ jobs:
         {
           "debian": ["bash (>= 4)"],
           "ubuntu-24.04": ["bash (>= 5)"],
-          "fedora": ["bash >= 4", "coreutils"]
+          "fedora": ["bash >= 4", "coreutils"],
+          "arch": ["glibc", "libgcc", "hicolor-icon-theme"]
         }
       plugins-dir: /usr/lib/trebuchet-fixture/plugins
       plugins: |
@@ -99,8 +102,9 @@ jobs:
 
   # What a release would get: the artifacts gathered by the name the
   # workflow's own release job gathers them by, as does a caller that writes
-  # its release itself. The packages, the tarballs and the files the builds
-  # added are there; the files for the smoke tests are not.
+  # its release itself. The packages, the tarballs, the details for the AUR
+  # package and the files the builds added are there; the files for the
+  # smoke tests are not.
   gathered:
     needs: cargo
     runs-on: ${{ vars.RUNNER_LINUX_X64 || (github.repository_owner == 'Open-Breach' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04') }}
@@ -114,19 +118,42 @@ jobs:
       - name: release files only
         run: |
           ls -l gathered
-          for kind in '*.deb' '*.rpm' '*.tar.gz' '*.built-on.txt'; do
+          for kind in '*.deb' '*.rpm' '*.tar.gz' '*.aur.json' '*.built-on.txt'; do
             if [ -z "$(find gathered -type f -name "$kind")" ]; then
               echo "::error::no $kind among the gathered artifacts"
               exit 1
             fi
           done
-          other="$(find gathered -mindepth 1 ! -name '*.deb' ! -name '*.rpm' ! -name '*.tar.gz' ! -name '*.built-on.txt')"
+          other="$(find gathered -mindepth 1 ! -name '*.deb' ! -name '*.rpm' ! -name '*.tar.gz' ! -name '*.aur.json' ! -name '*.built-on.txt')"
           if [ -n "$other" ]; then
             echo "::error::not release files, and gathered all the same:"
             echo "$other"
             exit 1
           fi
-          echo "only packages, tarballs and the builds' added files"
+          echo "only packages, tarballs, the AUR details and the builds' added files"
+          # Beside each tarball the details for its AUR package, from the
+          # same job: they name that tarball, its size and its SHA-256, and
+          # the Arch dependencies of the call.
+          for pair in x86_64:x64 aarch64:arm64; do
+            arch="${pair%:*}" tararch="${pair#*:}"
+            tarball="gathered/trebuchet-fixture-1.2.3-linux-$tararch.tar.gz"
+            details="gathered/trebuchet-fixture-1.2.3-linux-$tararch.aur.json"
+            if [ ! -f "$tarball" ] || [ ! -f "$details" ]; then
+              echo "::error::no tarball or no AUR details for $tararch"
+              exit 1
+            fi
+            jq . "$details"
+            if ! jq -e --arg arch "$arch" --arg archive "$(basename "$tarball")" \
+              --argjson size "$(stat -c %s "$tarball")" --arg sha256 "$(sha256sum "$tarball" | cut -d ' ' -f 1)" '
+              .schema == 1 and .app == "trebuchet-fixture" and .version == "1.2.3" and .binary == "trebuchet-fixture"
+              and .description == "Trebuchet test fixture" and .license == "Apache-2.0"
+              and .depends == ["glibc", "libgcc", "hicolor-icon-theme"]
+              and .arch == $arch and .archive == $archive and .size == $size and .sha256 == $sha256' "$details" > /dev/null; then
+              echo "::error::$(basename "$details") does not describe $(basename "$tarball")"
+              exit 1
+            fi
+          done
+          echo "the AUR details describe the tarballs of their own jobs"
           # Beside every main package, the two plugin packages and the meta
           # package of the same build: four files per build.
           for kind in deb rpm; do

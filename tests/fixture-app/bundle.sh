@@ -23,6 +23,10 @@ mkdir -p target/release/bundle/data
 cp target/release/trebuchet-fixture target/release/bundle/
 echo "bundled for ${TREBUCHET_TARGET:-no target} ${TREBUCHET_ARCH:-}" > target/release/bundle/data/greeting.txt
 if [ -n "$extra" ]; then cp "$extra" target/release/bundle/data/; fi
+# The licence text at the top of the bundle, where the tarball carries it
+# and the AUR package looks for it (docs/aur.md). The fixture is under this
+# repository's licence.
+cp ../../LICENSE target/release/bundle/LICENSE
 
 # Two plugins that are packages of their own (the call's `plugins`): each a
 # folder of this build, outside the bundle, so that neither the main package
