@@ -17,12 +17,18 @@
 #   TREBUCHET_TARARCH         x64 or arm64
 #   TREBUCHET_DIST            the folder the tarball is in
 #   TREBUCHET_ARCH_DEPS       the `arch` entry of runtime-deps, a JSON list
-#   TREBUCHET_CARGO_PACKAGE   the crate whose metadata names the
+#   TREBUCHET_BUILD           cargo or prebuilt
+#   TREBUCHET_CARGO_PACKAGE   cargo: the crate whose metadata names the
 #                             description, the licence, the home page and
 #                             the maintainer (default: app)
-#   TREBUCHET_MAINTAINER, TREBUCHET_DESCRIPTION, TREBUCHET_LICENSE,
-#   TREBUCHET_HOMEPAGE        the same four, said outright; then no crate
-#                             is asked
+#   TREBUCHET_DESCRIPTION, TREBUCHET_MAINTAINER
+#                             prebuilt: the call's description, and its
+#                             maintainer as Name <address>
+#
+# A prebuilt folder comes without a crate. Its description and maintainer
+# are the call's, its home page is the repository it is built in, and its
+# licence is Apache-2.0: the workflow knows none for it, and that is the
+# one decided for every prebuilt folder (docs/spec.md 4.6).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,31 +49,38 @@ jq -e 'type == "array" and all(.[]; type == "string")' <<< "$depends" > /dev/nul
 archive="$app-$version-linux-$tararch.tar.gz"
 [ -f "$dist/$archive" ] || die "no $archive in $dist: the details describe the tarball of this job"
 
-# The description is the one line the rpm carries as its summary; the
-# licence, the home page and the maintainer are the main package's, as for
-# the plugin packages.
-description="${TREBUCHET_DESCRIPTION:-}"
-license="${TREBUCHET_LICENSE:-}"
-homepage="${TREBUCHET_HOMEPAGE:-}"
-maintainer="${TREBUCHET_MAINTAINER:-}"
-if [ -z "$maintainer" ]; then
-  crate="${TREBUCHET_CARGO_PACKAGE:-$app}"
-  package="$(cargo metadata --no-deps --format-version 1 \
-    | jq -c --arg name "$crate" '.packages[] | select(.name == $name)')"
-  [ -n "$package" ] || die "no crate named $crate in this Cargo workspace; set cargo-package"
-  description="$(jq -r '.metadata["generate-rpm"].summary // .description // ""' <<< "$package")"
-  license="$(jq -r '.license // ""' <<< "$package")"
-  homepage="$(jq -r '.homepage // .repository // ""' <<< "$package")"
-  maintainer="$(jq -r '.metadata.deb.maintainer // .authors[0] // ""' <<< "$package")"
-fi
+case "${TREBUCHET_BUILD:-cargo}" in
+  cargo)
+    # The description is the one line the rpm carries as its summary; the
+    # licence, the home page and the maintainer are the main package's, as
+    # for the plugin packages.
+    crate="${TREBUCHET_CARGO_PACKAGE:-$app}"
+    package="$(cargo metadata --no-deps --format-version 1 \
+      | jq -c --arg name "$crate" '.packages[] | select(.name == $name)')"
+    [ -n "$package" ] || die "no crate named $crate in this Cargo workspace; set cargo-package"
+    description="$(jq -r '.metadata["generate-rpm"].summary // .description // ""' <<< "$package")"
+    license="$(jq -r '.license // ""' <<< "$package")"
+    homepage="$(jq -r '.homepage // .repository // ""' <<< "$package")"
+    maintainer="$(jq -r '.metadata.deb.maintainer // .authors[0] // ""' <<< "$package")"
+    source="the crate"
+    ;;
+  prebuilt)
+    description="${TREBUCHET_DESCRIPTION:-}"
+    license="Apache-2.0"
+    homepage=""
+    maintainer="${TREBUCHET_MAINTAINER:-}"
+    source="the call"
+    ;;
+  *) die "unknown build mode ${TREBUCHET_BUILD:-}" ;;
+esac
 # Without a home page of its own, the app lives where it is built.
 if [ -z "$homepage" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   homepage="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY"
 fi
-[ -n "$description" ] || die "no description for the AUR package: the crate has none"
-[ -n "$license" ] || die "no licence for the AUR package: the crate names none in license"
-[ -n "$homepage" ] || die "no home page for the AUR package: the crate names none in homepage or repository"
-[ -n "$maintainer" ] || die "no maintainer for the AUR package: the crate names none in package.metadata.deb.maintainer or authors"
+[ -n "$description" ] || die "no description for the AUR package: $source has none"
+[ -n "$license" ] || die "no licence for the AUR package: $source names none"
+[ -n "$homepage" ] || die "no home page for the AUR package: $source names none, and GITHUB_REPOSITORY is not set"
+[ -n "$maintainer" ] || die "no maintainer for the AUR package: $source names none"
 
 out="$dist/$app-$version-linux-$tararch.aur.json"
 jq -n \

@@ -5,7 +5,8 @@
 #   - plan.sh takes the `arch` entry of runtime-deps and refuses what is no
 #     Arch package name;
 #   - the fixture is built, and the scripts of linux-packages.yml make its
-#     tarballs and the details files beside them;
+#     tarballs and the details files beside them, from the crate for a
+#     cargo build and from the call for a prebuilt folder;
 #   - the publisher's fetch script takes them from a release, through a
 #     stand-in for gh that answers from a folder;
 #   - aur/render.sh renders PKGBUILD and .SRCINFO, stops at a tarball that
@@ -64,7 +65,7 @@ plan() {
     TREBUCHET_RUNNER_X64=x64-runner TREBUCHET_RUNNER_ARM64=arm64-runner \
     TREBUCHET_RUNTIME_DEPS="$1" TREBUCHET_BUILD="${2:-cargo}" TREBUCHET_ARTIFACT="${3:-}" \
     TREBUCHET_DESCRIPTION="${4:-}" TREBUCHET_PLUGINS="${5:-}" TREBUCHET_PLUGINS_DIR="${6:-}" \
-    TREBUCHET_BUILD_DEPS="${7:-}" "$packages/plan.sh"
+    TREBUCHET_BUILD_DEPS="${7:-}" TREBUCHET_MAINTAINER="${8:-}" "$packages/plan.sh"
 }
 out="$(plan '{"debian": ["bash (>= 4)"], "arch": ["glibc", "gtk4>=4.14", "hicolor-icon-theme"]}')"
 grep -qxF 'arch-deps=["glibc","gtk4>=4.14","hicolor-icon-theme"]' <<< "$out" || fail "plan.sh: the arch entry is not handed on: $out"
@@ -82,8 +83,14 @@ assert_fails plan '{"arch": ["glibc (>= 2.38)"]}'
 assert_fails plan '{"arch": ["glibc", "glibc"]}'
 assert_fails plan '{"arch": "glibc"}'
 assert_fails plan '{"archlinux": ["glibc"]}'
-# Not for a prebuilt folder, not as a build dependency, not for a plugin.
+# A prebuilt folder has no crate to name the maintainer of its AUR package:
+# the call names one, with an address.
+grep -qxF 'arch-deps=["glibc"]' <<< "$(plan '{"arch": ["glibc"]}' prebuilt folder "A description" "" "" "" "Someone <someone@example.org>")" \
+  || fail "plan.sh: a prebuilt folder with an arch entry and a maintainer"
 assert_fails plan '{"arch": ["glibc"]}' prebuilt folder "A description"
+assert_fails plan '{"arch": ["glibc"]}' prebuilt folder "A description" "" "" "" "Someone"
+assert_fails plan '{"arch": ["glibc"]}' prebuilt folder "A description" "" "" "" "Someone <no address>"
+# Not as a build dependency, not for a plugin.
 assert_fails plan '{}' cargo "" "" "" "" '{"arch": ["gcc"]}'
 assert_fails plan '{}' cargo "" "" \
   '[{"id": "hello", "summary": "A plugin", "files": "plugins/hello", "runtime-deps": {"arch": ["glibc"]}}]' /usr/lib/x/plugins
@@ -144,6 +151,21 @@ expected="$(jq -cn --arg app "$app" --arg version "$version" --argjson depends "
 [ "$(jq -r '.arch' "$work/release/$app-$version-linux-arm64.aur.json")" = aarch64 ] || fail "the details of the arm64 tarball do not say aarch64"
 tar -tzf "$work/release/$app-$version-linux-x64.tar.gz" > "$work/tarball.list"
 grep -qx "$app-$version-linux-x64/LICENSE" "$work/tarball.list" || fail "the tarball has no LICENSE at its top"
+# A prebuilt folder comes without a crate: the description and the
+# maintainer are the call's, the home page is the repository it is built
+# in, and the licence is Apache-2.0, as decided for every prebuilt folder.
+mkdir "$work/prebuilt"
+cp "$work/release/$app-$version-linux-x64.tar.gz" "$work/prebuilt/"
+(
+  cd "$work/prebuilt" # no Cargo.toml here, and none is asked for
+  TREBUCHET_BUILD=prebuilt TREBUCHET_APP="$app" TREBUCHET_BINARY="$app" TREBUCHET_VERSION="$version" \
+    TREBUCHET_ARCH=x86_64 TREBUCHET_TARARCH=x64 TREBUCHET_DIST="$work/prebuilt" TREBUCHET_ARCH_DEPS='[]' \
+    TREBUCHET_DESCRIPTION="A prebuilt folder" TREBUCHET_MAINTAINER="Someone <someone@example.org>" \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=Open-Breach/prebuilt-fixture "$packages/aur.sh" > /dev/null
+)
+[ "$(jq -c '[.description, .license, .url, .maintainer, .depends]' "$work/prebuilt/$app-$version-linux-x64.aur.json")" \
+  = '["A prebuilt folder","Apache-2.0","https://github.com/Open-Breach/prebuilt-fixture","Someone <someone@example.org>",[]]' ] \
+  || fail "the details of a prebuilt folder are $(jq -c . "$work/prebuilt/$app-$version-linux-x64.aur.json")"
 echo "-- linux-packages.yml's scripts make the tarballs and the details beside them"
 
 # --- the publisher fetches them from a release ------------------------------------
@@ -441,7 +463,7 @@ echo "-- $app-bin in $arch_image"
 docker_run --network host -v "$repo_root/tests/client:/client:ro" -v "$fixture:/fixture-app:ro" -v "$work/arch:/package:ro" \
   "$arch_image" bash /client/aur.sh /package "$app" "$app" "$version" /fixture-app > "$work/arch.log" 2>&1 \
   || { cat "$work/arch.log"; fail "the AUR package in $arch_image"; }
-grep -E '^(-- |nothing|the same|fixture smoke|aur client)' "$work/arch.log"
+grep -E '^(-- |nothing|the same|fixture smoke|licence texts|aur client)' "$work/arch.log"
 # namcap's verdict, for whoever reads the run.
 sed -n '/^-- namcap on the package/,/^-- pacman -U/p' "$work/arch.log" | sed '1d;$d' | sed 's/^/   namcap: /'
 

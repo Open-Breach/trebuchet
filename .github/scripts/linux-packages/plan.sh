@@ -37,6 +37,7 @@ runner_x64="${TREBUCHET_RUNNER_X64:-}"
 runner_arm64="${TREBUCHET_RUNNER_ARM64:-}"
 plugins="${TREBUCHET_PLUGINS:-}"
 plugins_dir="${TREBUCHET_PLUGINS_DIR:-}"
+maintainer="${TREBUCHET_MAINTAINER:-}"
 
 [ -n "$runtime_deps" ] || runtime_deps='{}'
 [ -n "$build_deps" ] || build_deps='{}'
@@ -108,9 +109,13 @@ check_deps runtime-deps "$runtime_deps" arch
 check_deps build-deps "$build_deps"
 arch_deps=""
 if jq -e 'has("arch")' <<< "$runtime_deps" > /dev/null; then
-  # A prebuilt folder comes without a licence the workflow knows, and an
-  # AUR package names one.
-  [ "$build" = cargo ] || die "runtime-deps: arch is for build: cargo"
+  # A cargo build names the maintainer of its AUR package in its crate. A
+  # prebuilt folder has only the call, and its default there, the owner's
+  # name, is no address: the PKGBUILD's first line and the commits on the
+  # AUR need one.
+  if [ "$build" = prebuilt ] && [[ ! "$maintainer" =~ ^[^\<\>@[:cntrl:]]+\ \<[^\<\>@\ [:cntrl:]]+@[^\<\>@\ [:cntrl:]]+\>$ ]]; then
+    die "runtime-deps: arch with build: prebuilt needs maintainer, as Name <address>"
+  fi
   # A name as pacman takes it, with a version it has to have where one is
   # given: glibc, gtk4>=4.14.
   bad="$(jq -r '[.arch[] | select(test("^[a-z0-9@_+][a-z0-9@._+-]*((<|<=|=|>=|>)[0-9A-Za-z][0-9A-Za-z.:+_~-]*)?$") | not)] | join(", ")' <<< "$runtime_deps")"

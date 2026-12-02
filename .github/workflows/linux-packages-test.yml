@@ -195,9 +195,11 @@ jobs:
           path: folder/
           if-no-files-found: error
 
-  # A prebuilt folder with the least an app can pass: no desktop entry, no
-  # icon, no smoke command, a binary named differently from the package, a
-  # pre-release version, and one target left out.
+  # A prebuilt folder with little more than the least an app can pass: no
+  # desktop entry, no icon, no smoke command, a binary named differently
+  # from the package, a pre-release version, and one target left out. It
+  # asks for an AUR package, with no dependency, which takes a maintainer
+  # with an address.
   prebuilt:
     needs: folder
     uses: ./.github/workflows/linux-packages.yml
@@ -206,6 +208,48 @@ jobs:
       binary: trebuchet-fixture
       version: 1.2.3-rc1
       description: Trebuchet test fixture, prebuilt
+      maintainer: Trebuchet tests <noreply@openbreach.dev>
+      runtime-deps: |
+        { "arch": [] }
       build: prebuilt
       artifact: fixture-prebuilt
       exclude: debian-12
+
+  # The details a prebuilt folder gets for its AUR package: the description
+  # and the maintainer of the call, the repository as the home page, and
+  # Apache-2.0 as the licence, beside the tarball they describe.
+  prebuilt-details:
+    needs: prebuilt
+    runs-on: ${{ vars.RUNNER_LINUX_X64 || (github.repository_owner == 'Open-Breach' && 'depot-ubuntu-24.04-8' || 'ubuntu-24.04') }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux_trebuchet-fixture-prebuilt_*
+          path: gathered
+          merge-multiple: true
+      - name: details of the prebuilt folder
+        env:
+          HOMEPAGE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          for pair in x86_64:x64 aarch64:arm64; do
+            arch="${pair%:*}" tararch="${pair#*:}"
+            tarball="gathered/trebuchet-fixture-prebuilt-1.2.3-rc1-linux-$tararch.tar.gz"
+            details="gathered/trebuchet-fixture-prebuilt-1.2.3-rc1-linux-$tararch.aur.json"
+            if [ ! -f "$tarball" ] || [ ! -f "$details" ]; then
+              echo "::error::no tarball or no AUR details for $tararch"
+              ls -l gathered
+              exit 1
+            fi
+            jq . "$details"
+            if ! jq -e --arg arch "$arch" --arg archive "$(basename "$tarball")" --arg url "$HOMEPAGE" \
+              --argjson size "$(stat -c %s "$tarball")" --arg sha256 "$(sha256sum "$tarball" | cut -d ' ' -f 1)" '
+              .schema == 1 and .app == "trebuchet-fixture-prebuilt" and .version == "1.2.3-rc1" and .binary == "trebuchet-fixture"
+              and .description == "Trebuchet test fixture, prebuilt" and .license == "Apache-2.0" and .url == $url
+              and .maintainer == "Trebuchet tests <noreply@openbreach.dev>" and .depends == []
+              and .arch == $arch and .archive == $archive and .size == $size and .sha256 == $sha256' "$details" > /dev/null; then
+              echo "::error::$(basename "$details") does not describe $(basename "$tarball") and the call"
+              exit 1
+            fi
+          done
+          echo "the AUR details of the prebuilt folder are the call's, with Apache-2.0"

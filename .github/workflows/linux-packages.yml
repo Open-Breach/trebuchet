@@ -120,7 +120,7 @@ on:
         type: string
         default: "."
       maintainer:
-        description: "build: prebuilt only. The package's maintainer field. Default: the owner of the calling repository."
+        description: "build: prebuilt only. The package's maintainer field. Default: the owner of the calling repository. With an arch entry in runtime-deps it is needed, as Name <address>."
         type: string
         default: ""
       runner-x64:
@@ -190,6 +190,7 @@ jobs:
           TREBUCHET_RUNNER_ARM64: ${{ inputs.runner-arm64 }}
           TREBUCHET_PLUGINS: ${{ inputs.plugins }}
           TREBUCHET_PLUGINS_DIR: ${{ inputs.plugins-dir }}
+          TREBUCHET_MAINTAINER: ${{ inputs.maintainer }}
         run: |
           .trebuchet/.github/scripts/linux-packages/plan.sh
 
@@ -364,6 +365,8 @@ jobs:
         env:
           TREBUCHET_ARCH_DEPS: ${{ needs.plan.outputs.arch-deps }}
           TREBUCHET_CARGO_PACKAGE: ${{ inputs.cargo-package }}
+          TREBUCHET_DESCRIPTION: ${{ inputs.description }}
+          TREBUCHET_MAINTAINER: ${{ inputs.maintainer }}
         run: |
           "$SCRIPTS/aur.sh"
       # The folder for the release, whole: the package, the tarball, and
