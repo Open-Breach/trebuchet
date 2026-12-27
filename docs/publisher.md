@@ -54,7 +54,8 @@ A release that was yanked is taken out of the plugin registry by hand: *publish*
 What the run does:
 
 - The release's builds leave the index, and the new index is signed and uploaded. After that the release's files are deleted from `plugins/<app>/<version>/`. A plugin that no other release carries leaves the index with its last build.
-- An app of the removed version then finds no plugin for itself in the registry.
+- An app of the removed version then finds no plugin for itself in the registry, unless a build of another release fits it.
+- For an app whose plugins outlive a release, later releases may go on using a build of the removed one, because the plugin did not change since. That build goes too. Until the app's next release attaches the plugin again, nobody can install it from the registry, so make that release soon.
 - If the release was the app's `latest`, the index names no latest release afterwards, and the run says so in a warning. The index does not know the release before it.
 
 What it leaves, and what to do then:
@@ -149,6 +150,8 @@ The package repositories stay the size of three versions of every package. The r
 | --- | --- | --- |
 | The index | One build per plugin file, about 400 bytes each as the file is written. | 38 builds: nine plugins on each of the two Linux platforms, ten on macOS and ten on Windows. About 15 KB, about 2 KB compressed. |
 | The bucket | The release's plugin files, under `plugins/<app>/<version>/`. | The nine files of one Linux x64 build measured 14.8 MB. The four platforms together come to roughly 60 MB; macOS, Windows and Linux arm64 are not measured. |
+
+These are the numbers of a release in which every plugin is new. An app whose plugins outlive a release of it attaches only the ones that changed, and a release without a changed plugin adds nothing.
 
 A run does not get slower with it. It downloads the index and never the plugin files that are published already, uploads the new files only, and its last step reads back the files of the one release. `registry/check.sh <address>` without an app is what grows: it downloads every file of every release, so name the app and the version to check one.
 

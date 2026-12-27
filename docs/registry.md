@@ -39,11 +39,12 @@ An app with plugins attaches, for each platform, the plugin files and one manife
 | `description` | Text. May be missing or empty. |
 | `version` | The plugin's own version. |
 | `api_version` | A whole number: the app's plugin interface version at this release. |
+| `protocol`, `protocol_min` | Optional, both or neither: the newest and the oldest protocol of the app's plugin interface the plugin speaks. Whole numbers from 1 on, `protocol_min` not above `protocol`. They are copied into the list for the app to compare with its own. |
 | `meta` | An object of the app's own. It is copied into the list and never read. May be missing. |
 | `file` | The name of the file on the release: a plain file name. No two manifests of a release name the same file, because the files of every platform lie in one folder. |
 | `size`, `sha256` | The file's size in bytes and its SHA-256, in hexadecimal. |
 
-A release without a manifest has no plugins. It still gets its `latest`.
+An app whose plugins outlive a release lists only the plugins that are new or changed, and an empty list where none is. A release without a manifest has no plugins. It still gets its `latest`.
 
 A file that is not on the release, or that has another size or another SHA-256 than its manifest says, stops the publisher before it writes anything. So does a manifest of another app, version or platform than the release and its file name say.
 
@@ -84,8 +85,8 @@ A file that is not on the release, or that has another size or another SHA-256 t
 
 - **`latest`** is the app's newest release: its version and the address of its release page. Every release of any app writes it. A release that is published again after a newer one does not take it back.
 - **A plugin** has its `id`, `name`, `description`, `publisher` and `meta`, and its builds. Name, description and `meta` are those of the newest release that carries the plugin. Where the manifests of one release differ, the first platform by name gives them. `publisher` is the owner of the repository the publisher runs in.
-- **A build** is one file for one platform, made with one release of the app. Its file is at `plugins/<app>/<app_version>/<file>` under the same address as the list.
-- **What exists, not what fits.** Which build a running app takes is the app's rule. There are no version ranges.
+- **A build** is one file for one platform, made with one release of the app. Its file is at `plugins/<app>/<app_version>/<file>` under the same address as the list. It has the `protocol` and `protocol_min` of its manifest, or neither.
+- **What exists, not what fits.** Which build a running app takes is the app's rule: by `app_version`, or by the two protocols where a build has them.
 - **Order.** The apps stand in the order of their names, the plugins of their ids, and a plugin's builds from the oldest release to the newest. The same content is the same file, apart from `generated`.
 - **An app without plugins** has `latest` and no `plugins`.
 - A reader ignores what it does not know, and the publisher keeps what it does not know: a field of the list, of an app or of a plugin that a later version adds survives a run of an earlier one. `schema` goes up only for a change an old reader cannot ignore, and this publisher does not touch a list of a higher schema than its own.
@@ -97,7 +98,7 @@ A file that is not on the release, or that has another size or another SHA-256 t
 - **Every release stays.** The list keeps the builds of every release of an app, and the bucket keeps their files, so an app of any released version still finds the plugins that were built for it. Nothing is pruned here. That is the registry's rule alone: the apt and dnf repositories keep the last three versions of a package ([`repositories.md`](repositories.md)).
 - A release that is published late, after a newer one, is added where its version belongs. It does not become `latest`, and it does not give a plugin its name or description.
 - A plugin that later releases no longer carry stays in the list, with the builds of the releases that carried it and the name, description and `meta` of the newest of them.
-- **A release that was yanked** is removed by name, and that is the only way a build leaves the list and a file leaves the bucket. Its builds and files go. A release is known by its builds. A plugin whose last build leaves, leaves with it. If the release was the app's `latest`, `latest` goes too: the list does not know the release before it. Publishing that release again names it. [`publisher.md`](publisher.md#removing-a-release) has the steps, and what a removal does not do.
+- **A release that was yanked** is removed by name, and that is the only way a build leaves the list and a file leaves the bucket. Its builds and files go. A release is known by its builds. A build that later releases go on using, because the plugin did not change since, goes as well; the app's next release has to attach that plugin again. A plugin whose last build leaves, leaves with it. If the release was the app's `latest`, `latest` goes too: the list does not know the release before it. Publishing that release again names it. [`publisher.md`](publisher.md#removing-a-release) has the steps, and what a removal does not do.
 
 What this adds to the list and to the bucket with every release is in [`publisher.md`](publisher.md#what-grows).
 

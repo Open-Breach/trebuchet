@@ -195,6 +195,15 @@ refused "size is not a number of bytes" "$work/size"
 bad api
 edit api '.plugins[0].api_version = 7.5'
 refused "api_version is not a whole number" "$work/api"
+bad protocol-alone
+edit protocol-alone '.plugins[0].protocol = 2'
+refused "protocol and protocol_min come together" "$work/protocol-alone"
+bad protocol-text
+edit protocol-text '.plugins[0] += { protocol: "2", protocol_min: 1 }'
+refused "protocol and protocol_min are whole numbers" "$work/protocol-text"
+bad protocol-order
+edit protocol-order '.plugins[0] += { protocol: 2, protocol_min: 3 }'
+refused "protocol_min is above protocol" "$work/protocol-order"
 bad meta
 edit meta '.plugins[0].meta = "points"'
 refused "meta is not an object" "$work/meta"
@@ -222,6 +231,27 @@ assert_fails "$registry/merge.sh" "$work/newer" demo 2.0.0 "$(release_url 2.0.0)
 echo 'not json' > "$work/newer/registry/index.json"
 assert_fails "$registry/merge.sh" "$work/newer" demo 2.0.0 "$(release_url 2.0.0)" "$work/good"
 [ "$(cat "$work/newer/registry/index.json")" = "not json" ] || fail "a file that is no index was replaced"
+
+# --- an app whose plugins speak protocols, and a release without a changed one ---
+
+# A registry of its own. The two numbers of the manifest are in the build,
+# for the app to compare; a build without them has neither.
+"$repo_root/tests/fixture/plugins.sh" "$work/spoken" demo 3.0.0 linux-x64 alpha beta
+edit spoken '.plugins[0] += { protocol: 2, protocol_min: 1 }'
+"$registry/merge.sh" "$work/spoken-site" demo 3.0.0 "$(release_url 3.0.0)" "$work/spoken" > /dev/null
+spoken="$work/spoken-site/registry/index.json"
+[ "$(jq -c '[.apps.demo.plugins[].builds[] | [.protocol, .protocol_min]]' "$spoken")" = "[[2,1],[null,null]]" ] \
+  || fail "the protocols of a build are not the manifest's"
+[ "$(jq -r '.apps.demo.plugins[0].builds[0] | keys_unsorted | join(" ")' "$spoken")" \
+  = "version app_version api_version protocol protocol_min platform url size sha256" ] || fail "unexpected keys of a build with protocols"
+# The next release changed no plugin: its manifest is empty, the builds stay
+# as they are, and only `latest` moves.
+jq -c '.apps.demo.plugins' "$spoken" > "$work/spoken-before"
+mkdir "$work/unchanged"
+jq '.app_version = "3.1.0" | .plugins = []' "$work/spoken/plugins-linux-x64.json" > "$work/unchanged/plugins-linux-x64.json"
+"$registry/merge.sh" "$work/spoken-site" demo 3.1.0 "$(release_url 3.1.0)" "$work/unchanged" > /dev/null
+[ "$(jq -c '.apps.demo.plugins' "$spoken")" = "$(cat "$work/spoken-before")" ] || fail "a release without a plugin changed the plugins"
+[ "$(jq -r '.apps.demo.latest.version' "$spoken")" = 3.1.0 ] || fail "latest is not the release without a plugin"
 
 # --- more releases: every one of them stays --------------------------------------------
 
