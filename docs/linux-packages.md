@@ -232,11 +232,12 @@ An app with plugins can split into several packages from one build (spec, 4.3). 
 | `summary` | One line: the package's description as `apt show` and `dnf info` print it. |
 | `files` | The folder the build lays out for the plugin, relative to `working-directory`. It is installed whole as `<plugins-dir>/<id>/`. |
 | `runtime-deps` | Optional. What this plugin needs beyond the app, per distro or target, [in the shape of the input of that name](#dependencies-per-distro). |
+| `app-min` | Optional. The first release of the app the plugin works with, `X.Y.Z`, not above the call's `version`. Without it the plugin fits only the build it was made with. |
 
 What comes of it, in every build job:
 
 - **One package per plugin**, a `.deb` or an `.rpm`, made with [`nfpm`](https://nfpm.goreleaser.com) from the folder as the build left it. A file that can be run is installed with mode 755, every other with 644. The package owns its folder, so removing it leaves nothing behind.
-- **Pinned to the app.** Each plugin package depends on the main package in exactly the version of the call, `Depends: rick (= 1.2.3)` or `Requires: rick = 1.2.3`. A plugin is built with one build of the app and fits no other; the package manager keeps the two together, installs the app with a plugin, moves both in an upgrade and refuses a plugin of another version.
+- **Tied to the app.** Without `app-min` a plugin package depends on the main package in exactly the version of the call, `Depends: rick (= 1.2.3)` or `Requires: rick = 1.2.3`. Such a plugin is built with one build of the app and fits no other; the package manager keeps the two together, installs the app with a plugin, moves both in an upgrade and refuses a plugin of another version. With `app-min` it depends on that release or any later one, `Depends: rick (>= 1.2.0~)` or `Requires: rick >= 1.2.0~`, so the plugin and the app can be updated each by itself. The tilde lets the release's own pre-releases in. There is no upper bound: an app that can no longer load an old plugin has to say so itself. Every plugin package has the version of the call, with `app-min` or without.
 - **A meta package, `<app>-plugins`**, that depends on every plugin package in the same version and holds no file.
 - **Maintainer, licence and home page** are the main package's: from `package.metadata.deb.maintainer` or the first author, `license`, and `homepage` or `repository` of the crate that carries the packaging metadata.
 
@@ -406,6 +407,6 @@ The test names no runners, so in a fork it runs on GitHub's runners by the rule 
 
 The test names no release tag, so it attaches and attests nothing: the attest step first runs in an app's release. What decides between attesting and skipping, `attestable.sh`, has a test of its own under `tests/`.
 
-`tests/test-plugin-packages.sh` runs the script that makes the plugin packages, `plugins.sh`, for two plugins and four versions of a fixture, puts them into signed repositories beside the app's packages, and lets apt and dnf install a plugin by name in a clean container of every target: the plugin brings the app in its own version, a plugin of another version than the app is refused, an upgrade moves both, the meta package brings them all, and removing the app takes them along.
+`tests/test-plugin-packages.sh` runs the script that makes the plugin packages, `plugins.sh`, for three plugins and four versions of a fixture, puts them into signed repositories beside the app's packages, and lets apt and dnf install a plugin by name in a clean container of every target: the plugin brings the app in its own version, a plugin of another version than the app is refused, an upgrade moves both, a plugin with an `app-min` is installed beside an older app, the meta package brings them all, and removing the app takes them along.
 
 The scripts are in `.github/scripts/linux-packages/` and run in any container of a target's image; `prepare.sh` holds the pinned versions of cargo-deb and cargo-generate-rpm, `nfpm.sh` that of nfpm.

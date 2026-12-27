@@ -39,3 +39,14 @@ stage_icon() {
     *) die "icon $icon: an .svg file, a .png file or a hicolor directory" ;;
   esac
 }
+
+# from_version NAME X.Y.Z FORMAT: a dependency on that release of a package
+# or any later one, in the format's syntax. The tilde lets the release's own
+# pre-releases in, which sort before it: 1.2.3~ < 1.2.3~rc1 < 1.2.3.
+from_version() {
+  case "$3" in
+    deb) echo "$1 (>= $2~)" ;;
+    rpm) echo "$1 >= $2~" ;;
+    *) die "unknown format $3" ;;
+  esac
+}

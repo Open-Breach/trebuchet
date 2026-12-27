@@ -89,7 +89,8 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 
 - An app with plugins splits into several packages from one build. The main package (`rick`) carries the binary, what it needs beside it, and the plugins the app counts as part of every install. Every other plugin is its own package, `<app>-plugin-<id>` (`rick-plugin-git`), whose files land in the app's plugins directory beside the binary.
 - Which plugins belong to the main package is the app's decision and is named in the app's call, not here. Rick's list is in its `specs/plugin-distribution.md`, section 4: sixteen plugins in the `rick` package, and on Linux nine separate ones.
-- Each plugin package depends on the exact version of the main package (`Depends: rick (= X.Y.Z)` / `Requires: rick = X.Y.Z`): a Rick plugin loads only in the Rick build it was made with (7.3).
+- Each plugin package depends on the main package. Without more it asks for the exact version (`Depends: rick (= X.Y.Z)` / `Requires: rick = X.Y.Z`): the plugin fits only the build it was made with. Where the app's call names the first release a plugin works with, it asks for that release or any later one (`Depends: rick (>= X.Y.Z~)`), without an upper bound: an app that no longer loads an old plugin says so itself (7.3).
+- A plugin package has the version of the release it was built with, and every release builds all of them.
 - A meta package, `<app>-plugins`, pulls in the whole set.
 - The plugin packages come out of the same matrix job as the main package, so they link against the same distro libraries. They are published by the same publisher into the same pool.
 - These packages are how a Rick installed from a deb or an rpm gets its plugins. The registry's downloads (7) are made from the release archives and fit the archives only; Rick does not offer them to a packaged install.
