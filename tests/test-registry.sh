@@ -252,6 +252,18 @@ jq '.app_version = "3.1.0" | .plugins = []' "$work/spoken/plugins-linux-x64.json
 "$registry/merge.sh" "$work/spoken-site" demo 3.1.0 "$(release_url 3.1.0)" "$work/unchanged" > /dev/null
 [ "$(jq -c '.apps.demo.plugins' "$spoken")" = "$(cat "$work/spoken-before")" ] || fail "a release without a plugin changed the plugins"
 [ "$(jq -r '.apps.demo.latest.version' "$spoken")" = 3.1.0 ] || fail "latest is not the release without a plugin"
+# A later release changes alpha and is yanked. The index then has alpha's
+# build of 3.0.0 with the words of 3.2.0, and the run names the release that
+# has the right ones: 3.0.0, not the one before the yanked one.
+"$repo_root/tests/fixture/plugins.sh" "$work/yanked" demo 3.2.0 linux-x64 alpha
+"$registry/merge.sh" "$work/spoken-site" demo 3.2.0 "$(release_url 3.2.0)" "$work/yanked" > /dev/null
+out="$("$registry/remove.sh" "$work/spoken-site" "$work/spoken-removed" demo 3.2.0)"
+[ "$(grep -c "::warning::publish demo" <<< "$out")" -eq 1 ] || fail "not one release to publish again: $out"
+grep -qF "::warning::publish demo 3.0.0 again" <<< "$out" || fail "the run does not name 3.0.0: $out"
+"$registry/merge.sh" "$work/spoken-site" demo 3.1.0 "$(release_url 3.1.0)" "$work/unchanged" > /dev/null
+"$registry/merge.sh" "$work/spoken-site" demo 3.0.0 "$(release_url 3.0.0)" "$work/spoken" > /dev/null
+[ "$(jq -c '.apps.demo.plugins' "$spoken")" = "$(cat "$work/spoken-before")" ] || fail "the plugins are not what they were before the yanked release"
+[ "$(jq -r '.apps.demo.latest.version' "$spoken")" = 3.1.0 ] || fail "publishing 3.0.0 again took latest"
 
 # --- more releases: every one of them stays --------------------------------------------
 

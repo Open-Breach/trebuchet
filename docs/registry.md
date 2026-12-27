@@ -139,7 +139,7 @@ All in `registry/`. They need `jq`; `sign.sh` needs `minisign` 0.10 or newer. `S
 | Script | Does |
 | --- | --- |
 | `merge.sh SITE APP VERSION RELEASE_URL [INCOMING_DIR]` | Merges one release into the list. Checks every file the manifests in `INCOMING_DIR` name, adds the builds that are new, copies their files to `SITE/plugins/<app>/<version>/` and writes `latest`. Without `INCOMING_DIR`, or without a manifest in it, only `latest`. |
-| `remove.sh SITE REMOVED_LIST APP VERSION` | Takes one release out of the list. Appends the paths of its files to `REMOVED_LIST`. A release the list has nothing of is an error. |
+| `remove.sh SITE REMOVED_LIST APP VERSION` | Takes one release out of the list. Appends the paths of its files to `REMOVED_LIST`, and names the releases to publish again so that a plugin gets back the name, description and `meta` of the build it has left. A release the list has nothing of is an error. |
 | `sign.sh FILE` | Signs with the key of the secrets `REGISTRY_SIGNING_KEY` and `REGISTRY_SIGNING_PASSWORD`, writes `FILE.minisig`, and checks the signature against `keys/registry.pub`. |
 | `check.sh [--index] BASE_URL [APP [VERSION]]` | Reads a registry as an app does: fetches the list and its signature, verifies them against `keys/registry.pub`, downloads the files the list names and compares each with its size and SHA-256. Changes nothing. |
 
