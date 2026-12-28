@@ -3,8 +3,11 @@ name: ci
 # on the workflows, and the tests under tests/, which build, prune, index and
 # sign repositories of a fixture package and install from them with the real
 # apt and dnf in containers, and run the publisher's steps against an S3
-# server inside the job. The signing key is a throwaway generated inside the
-# job. No secret is used anywhere in this workflow.
+# server inside the job. The AUR package of the fixture app is rendered,
+# built, installed and removed in an Arch container, and pushed to a git
+# repository inside the job that stands in for the AUR. The signing key is a
+# throwaway generated inside the job. No secret is used anywhere in this
+# workflow.
 #
 # Runners: Depot's when the repository belongs to Open-Breach, under the
 # label its other repositories use; GitHub's own for any other owner, so a
@@ -57,9 +60,22 @@ jobs:
       - name: tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c rpm jq gnupg minisign
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c rpm jq gnupg minisign \
+            makepkg pacman-package-manager
           docker --version
           aws --version
+          makepkg --version | head -n 1
+      # The AUR test builds the fixture app, as an app's build does. The
+      # runner's own Rust is enough for it, where it has one.
+      - name: rust
+        run: |
+          if ! command -v cargo > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL --retry 3 https://sh.rustup.rs \
+              | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          cargo --version
       # A local S3 server for the publisher's test, in a virtual environment
       # of its own.
       - name: moto

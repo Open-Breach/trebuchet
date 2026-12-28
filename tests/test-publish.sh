@@ -423,41 +423,10 @@ echo "-- the registry: repeated, refused, an app without plugins, a release remo
 # --- fetching a release's plugins -----------------------------------------------------
 
 # fetch-plugins.sh asks GitHub through gh. Here a stand-in answers from a
-# folder: the names of a release's files, and the files a pattern matches.
+# folder, tests/fixture/gh.sh: the names of a release's files, and the
+# files a pattern matches.
 mkdir -p "$work/bin" "$work/release"
-cat > "$work/bin/gh" <<'GH'
-#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" = release ] || exit 64
-action="$2"
-shift 3
-dir="" patterns=()
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --dir) dir="$2" && shift ;;
-    --pattern) patterns+=("$2") && shift ;;
-    --repo | --json | --jq) shift ;;
-  esac
-  shift
-done
-case "$action" in
-  view) ls "$FAKE_RELEASE" ;;
-  download)
-    found=""
-    for file in "$FAKE_RELEASE"/*; do
-      for pattern in "${patterns[@]}"; do
-        # shellcheck disable=SC2053  # a pattern, as gh takes it
-        if [[ "$(basename "$file")" == $pattern ]]; then
-          cp "$file" "$dir/"
-          found=1
-        fi
-      done
-    done
-    [ -n "$found" ] || { echo "no assets match the file pattern" >&2; exit 1; }
-    ;;
-  *) exit 64 ;;
-esac
-GH
+cp "$repo_root/tests/fixture/gh.sh" "$work/bin/gh"
 chmod +x "$work/bin/gh"
 fetch_plugins() {
   PATH="$work/bin:$PATH" FAKE_RELEASE="$work/release" GH_TOKEN=none \

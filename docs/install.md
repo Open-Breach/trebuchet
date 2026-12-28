@@ -55,7 +55,7 @@ The install script works this out by itself. By hand, pick the row of the distro
 
 The arm64 packages are built and installed on arm64 machines by the build, and are otherwise untested. If you run one, tell us how it goes in the app's issues.
 
-Not covered here: Arch and its derivatives get the apps from the AUR, and NixOS builds them from each app's flake.
+Arch and its derivatives get the apps from the AUR instead: see [Arch](#arch-and-its-derivatives). Not covered here: NixOS builds them from each app's flake.
 
 ## By hand
 
@@ -110,6 +110,34 @@ sudo dnf install rick
 ```
 
 The first time, dnf shows the key and asks whether to import it. Its fingerprint is [below](#what-the-key-signs).
+
+## Arch and its derivatives
+
+There is no repository to add on Arch, Manjaro, EndeavourOS, CachyOS or Omarchy. An app comes from the [AUR](https://aur.archlinux.org), as the package `<app>-bin`, for x86-64 and arm64. The install script says the same when it is run there, and installs nothing.
+
+> **Status:** no Open-Breach package is on the AUR yet. The first one, `rick-bin`, comes with a release of Rick; until it shows at <https://aur.archlinux.org/packages/rick-bin>, the tarball on the app's GitHub Releases page is the way to install.
+
+With an AUR helper:
+
+```sh
+yay -S rick-bin
+```
+
+By hand:
+
+```sh
+git clone https://aur.archlinux.org/rick-bin.git
+cd rick-bin
+makepkg -si
+```
+
+The package is the app's release tarball, repackaged: `makepkg` downloads the tarball from the app's GitHub Release and holds it to the SHA-256 the package names. The app's folder goes to `/opt/<app>`, with its command in `/usr/bin` and its desktop entry and icons where the desktop looks for them. How the package is made is in [`aur.md`](aur.md).
+
+- **Updates** come with your AUR helper's system update, `yay -Syu`. By hand, `git pull` in the clone and `makepkg -si` again.
+- **Plugins** of an app come from the plugin list inside the app, which downloads them. There are no plugin packages on the AUR.
+- **Removing**: `sudo pacman -R rick-bin`.
+
+The arm64 package is the arm64 tarball, which the build runs on arm64 machines; on Arch itself nobody has run it before you. Tell us how it goes in the app's issues.
 
 ## What the key signs
 

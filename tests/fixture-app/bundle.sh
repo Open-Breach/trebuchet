@@ -23,6 +23,14 @@ mkdir -p target/release/bundle/data
 cp target/release/trebuchet-fixture target/release/bundle/
 echo "bundled for ${TREBUCHET_TARGET:-no target} ${TREBUCHET_ARCH:-}" > target/release/bundle/data/greeting.txt
 if [ -n "$extra" ]; then cp "$extra" target/release/bundle/data/; fi
+# The licence texts as a tarball carries them, and as the AUR package
+# looks for them (docs/aur.md): the app's own at the top of the bundle,
+# here this repository's; a second file there that is named for a licence
+# in another spelling; and a folder of the texts of what the app ships.
+cp ../../LICENSE target/release/bundle/LICENSE
+echo "what the fixture ships of others" > target/release/bundle/Third-Party-Licences.txt
+mkdir -p target/release/bundle/licenses/other
+echo "the licence of another" > target/release/bundle/licenses/other/LICENSE
 
 # Two plugins that are packages of their own (the call's `plugins`): each a
 # folder of this build, outside the bundle, so that neither the main package
