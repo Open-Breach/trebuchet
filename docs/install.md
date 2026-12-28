@@ -192,7 +192,7 @@ curl -fsSL https://get.openbreach.dev/install.sh | sh -s rick-plugin-git
 
 `rick-plugins` is all of Rick's plugins in one name. `apt search rick-plugin` and `dnf search rick-plugin` list them.
 
-A plugin is built together with one version of its app and fits no other, so each plugin package asks for the app in exactly its own version. You do not have to think about it: installing a plugin installs the app that matches, an upgrade moves the two together, and the package manager refuses a combination that would not work.
+Each plugin package names the versions of its app that it works with: exactly its own, or one release and everything after it. You do not have to think about it: installing a plugin installs an app that matches, and an upgrade of your system updates both. A plugin that goes with one version only is moved along with its app, and the package manager refuses any other pair. One that goes with later versions too can stay as it is when you upgrade the app alone; should it be too old for the app one day, the app says so and leaves it out until you update it.
 
 A Rick from a package gets its plugins this way, not from the plugin list inside Rick: there Rick shows the command above and downloads nothing.
 
@@ -200,7 +200,7 @@ A Rick from a package gets its plugins this way, not from the plugin list inside
 
 Updates arrive with the rest of your system: `sudo apt upgrade`, `sudo dnf upgrade`, or your desktop's software updater. An app's plugin packages are updated with it.
 
-The repositories keep the last three versions of every package, so you can go back to an earlier one. Name the plugin packages you have with the app, since each goes with one version of it:
+The repositories keep the last three versions of every package, so you can go back to an earlier one. Name the plugin packages you have with the app: one that goes with a single version has to go back with it, and for the others it does no harm:
 
 ```sh
 sudo apt install rick=1.2.2

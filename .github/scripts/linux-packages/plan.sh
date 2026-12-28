@@ -4,14 +4,16 @@
 # exclude.
 #
 # Reads the inputs from the environment (TREBUCHET_*) and writes `matrix`,
-# `binary`, `package-version`, `plugins`, `plugin-ids` and `arch-deps` to
-# $GITHUB_OUTPUT, or to standard output when that is not set. `plugins` is
-# the call's list of plugin packages on one line, `[]` where the call names
-# none, and `plugin-ids` their ids with spaces between them, for the smoke
-# test, which has no jq. `arch-deps` is the `arch` entry of runtime-deps on
-# one line, the Arch names of the app's dependencies for its AUR package
-# (docs/aur.md), and empty where the call has no such entry: the app then
-# has not asked for an AUR package.
+# `binary`, `package-version`, `plugins`, `plugin-ids`, `plugin-app-mins`
+# and `arch-deps` to $GITHUB_OUTPUT, or to standard output when that is not
+# set. `plugins` is the call's list of plugin packages on one line, `[]`
+# where the call names none; `plugin-ids` their ids with spaces between
+# them, and `plugin-app-mins` the app-min of each in the same order, `-`
+# where the plugin has none: both for the smoke test, which has no jq.
+# `arch-deps` is the `arch` entry of runtime-deps on one line, the Arch
+# names of the app's dependencies for its AUR package (docs/aur.md), and
+# empty where the call has no such entry: the app then has not asked for an
+# AUR package.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -176,14 +178,21 @@ else
   if [[ ! "$plugins_dir" =~ ^(/[A-Za-z0-9._+-]+)+$ ]] || [[ "$plugins_dir/" =~ /\.\.?/ ]]; then
     die "plugins-dir '$plugins_dir' is not the absolute path of a directory, such as /usr/lib/$app/plugins"
   fi
-  problem="$(jq -r '[
+  problem="$(jq -r --arg version "$version" '
+    def numbers_of: split(".") | map(tonumber);
+    ["id", "summary", "files", "runtime-deps", "app-min"] as $known
+    | [
     to_entries[] | "plugin \(.key + 1)" as $where | .value
     | if (.id | type) != "string" or (.id | test("^[a-z0-9][a-z0-9+.-]*$") | not)
         then "\($where): id is lowercase letters, digits, \"+\", \"-\" and \".\", as in a package name"
       elif (.summary | type) != "string" or (.summary | test("^[^\n]{1,120}$") | not) then "\(.id): summary is one line of text"
       elif (.files | type) != "string" or (.files | test("^[A-Za-z0-9._][A-Za-z0-9._/+-]*$") | not) or ("/\(.files)/" | test("/\\.\\./"))
         then "\(.id): files is the path of a folder inside working-directory"
-      elif (keys - ["id", "summary", "files", "runtime-deps"]) != [] then "\(.id): unknown key(s) \(keys - ["id", "summary", "files", "runtime-deps"] | join(", "))"
+      elif has("app-min") and ((.["app-min"] | type) != "string" or (.["app-min"] | test("\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z") | not))
+        then "\(.id): app-min is the X.Y.Z of a release"
+      elif has("app-min") and (.["app-min"] | numbers_of) > ($version | sub("-.*$"; "") | numbers_of)
+        then "\(.id): app-min \(.["app-min"]) is above the version of this call, \($version)"
+      elif (keys - $known) != [] then "\(.id): unknown key(s) \(keys - $known | join(", "))"
       else empty end] | first // empty' <<< "$plugins")"
   [ -z "$problem" ] || die "plugins: $problem"
   twice="$(jq -r '[.[].id] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' <<< "$plugins")"
@@ -199,6 +208,7 @@ fi
   echo "package-version=$package_version"
   echo "plugins=$plugins"
   echo "plugin-ids=$(jq -r 'map(.id) | join(" ")' <<< "$plugins")"
+  echo "plugin-app-mins=$(jq -r 'map(.["app-min"] // "-") | join(" ")' <<< "$plugins")"
   echo "arch-deps=$arch_deps"
 } >> "${GITHUB_OUTPUT:-/dev/stdout}"
 

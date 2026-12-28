@@ -63,7 +63,8 @@ A release that was yanked is taken out of the plugin registry by hand: *publish*
 What the run does:
 
 - The release's builds leave the index, and the new index is signed and uploaded. After that the release's files are deleted from `plugins/<app>/<version>/`. A plugin that no other release carries leaves the index with its last build.
-- An app of the removed version then finds no plugin for itself in the registry.
+- An app of the removed version then finds no plugin for itself in the registry, unless a build of another release fits it.
+- For an app whose plugins outlive a release, later releases may go on using a build of the removed one, because the plugin did not change since. That build goes too. Until the app's next release attaches the plugin again, nobody can install it from the registry, so make that release soon.
 - If the release was the app's `latest`, the index names no latest release afterwards, and the run says so in a warning. The index does not know the release before it.
 
 What it leaves, and what to do then:
@@ -71,6 +72,7 @@ What it leaves, and what to do then:
 - **The AUR package stays as it is.** The run does not touch the AUR. Publishing the previous release again, below, puts the AUR back to it as well ([`aur.md`](aur.md), *Going back*).
 - **The release's deb and rpm files stay in the apt and dnf repositories.** A removal touches the registry and nothing else. The packages of the release, the app's own and its plugin packages, are served until three newer versions have pushed them out of the pool ([`repositories.md`](repositories.md)).
 - **Publish the previous release again**, by hand, with its app, its version and its release URL. That names it as `latest` again. Its builds are in the index already and are left alone. Until then the registry announces no version of the app, so nobody is told of an update.
+- **Publish the release again that a plugin is now taken from**, where the run asks for it. A plugin's name, description and `meta` in the index are those of its newest build. When that build goes, those of the build before it come back only with the release that build is from, which need not be the previous one: a release lists only the plugins that changed. The run names those releases in a warning. Publishing one again adds nothing and does not take `latest` from a newer one.
 - **The cure for a bad release is a new version with the fix.** A removal takes the release back from nobody who has it: an app that was updated keeps running, a package manager does not go back by itself, and the packages stay in the repositories. It only stops the registry from announcing the release and from offering its plugins. What reaches the users is the next version.
 
 ## What a request has to be
@@ -165,12 +167,14 @@ The package repositories stay the size of three versions of every package. The r
 
 | | Per release | For Rick, per release |
 | --- | --- | --- |
-| The index | One build per plugin file, about 400 bytes each as the file is written. | 38 builds: nine plugins on each of the two Linux platforms, ten on macOS and ten on Windows. About 15 KB, about 2 KB compressed. |
-| The bucket | The release's plugin files, under `plugins/<app>/<version>/`. | The nine files of one Linux x64 build measured 14.8 MB. The four platforms together come to roughly 60 MB; macOS, Windows and Linux arm64 are not measured. |
+| The index | One build per plugin file, about 400 bytes each as the file is written. | 56 builds: fourteen plugins on each of the four platforms. About 22 KB. |
+| The bucket | The release's plugin files, under `plugins/<app>/<version>/`. | When there were nine, the files of one Linux x64 build measured 14.8 MB. The fourteen of today, and the other platforms, are not measured. |
+
+These are the numbers of a release in which every plugin is new. An app whose plugins outlive a release of it attaches only the ones that changed, and a release without a changed plugin adds nothing.
 
 A run does not get slower with it. It downloads the index and never the plugin files that are published already, uploads the new files only, and its last step reads back the files of the one release. `registry/check.sh <address>` without an app is what grows: it downloads every file of every release, so name the app and the version to check one.
 
-The run's summary gives the number of builds in the index and its size in bytes. The reader sets the one ceiling: Rick's client takes an index of up to 16 MiB, which at 15 KB a release is more than a thousand releases.
+The run's summary gives the number of builds in the index and its size in bytes. The reader sets the one ceiling: Rick's client takes an index of up to 16 MiB, which at 22 KB a release is more than seven hundred releases.
 
 ## When a run fails
 

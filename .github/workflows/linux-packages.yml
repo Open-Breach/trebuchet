@@ -13,7 +13,8 @@ name: linux-packages
 #
 # An app with plugins names the ones that are packages of their own: each
 # becomes <app>-plugin-<id>, from the same build, pinned to the exact
-# version of the main package, with a meta package <app>-plugins for all of
+# version of the main package or, where the call says so, to a release and
+# everything after it, with a meta package <app>-plugins for all of
 # them (docs/spec.md 4.3). They are tested, uploaded, attested and attached
 # with the main package.
 #
@@ -104,7 +105,7 @@ on:
         type: string
         default: ""
       plugins:
-        description: 'build: cargo only. Plugins that become packages of their own, <app>-plugin-<id>, from the same build, as a JSON list: [{"id": "git", "summary": "Git for the app", "files": "target/release/plugins/git"}]. files is the folder the build lays out for the plugin; an entry may add runtime-deps, in the shape of the input of that name. A meta package <app>-plugins depends on all of them. Default: none.'
+        description: 'build: cargo only. Plugins that become packages of their own, <app>-plugin-<id>, from the same build, as a JSON list: [{"id": "git", "summary": "Git for the app", "files": "target/release/plugins/git"}]. files is the folder the build lays out for the plugin; an entry may add runtime-deps, in the shape of the input of that name, and app-min, the first release of the app the plugin works with; without it the plugin depends on exactly this version. A meta package <app>-plugins depends on all of them. Default: none.'
         type: string
         default: "[]"
       plugins-dir:
@@ -152,6 +153,7 @@ jobs:
       package-version: ${{ steps.plan.outputs.package-version }}
       plugins: ${{ steps.plan.outputs.plugins }}
       plugin-ids: ${{ steps.plan.outputs.plugin-ids }}
+      plugin-app-mins: ${{ steps.plan.outputs.plugin-app-mins }}
       arch-deps: ${{ steps.plan.outputs.arch-deps }}
     steps:
       # The scripts and targets.json come from the commit of this workflow
@@ -413,6 +415,7 @@ jobs:
       TREBUCHET_ARCH: ${{ matrix.arch }}
       TREBUCHET_DESKTOP_FILE: ${{ inputs.desktop-file }}
       TREBUCHET_PLUGIN_IDS: ${{ needs.plan.outputs.plugin-ids }}
+      TREBUCHET_PLUGIN_APP_MINS: ${{ needs.plan.outputs.plugin-app-mins }}
       TREBUCHET_PLUGINS_DIR: ${{ inputs.plugins-dir }}
     steps:
       # git for the checkouts, and nothing else before the package: what is

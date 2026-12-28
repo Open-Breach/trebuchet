@@ -58,8 +58,8 @@ jobs:
   # the smoke command looks for it there and nowhere else. Every build also
   # puts a file aside for the smoke test only, and the smoke command looks
   # for it in the test's folder and not among the files for the release.
-  # Two plugins are packages of their own, the second with a dependency of
-  # its own: the smoke test installs them on top of the main package, and
+  # Two plugins are packages of their own, the first for every release of
+  # the app from one on, the second with a dependency of its own: the smoke test installs them on top of the main package, and
   # the smoke command finds them in their folders. The call also asks for
   # an AUR package, with an `arch` entry among its dependencies: the two
   # jobs that make the tarballs write the details for it beside them.
@@ -93,7 +93,7 @@ jobs:
       plugins-dir: /usr/lib/trebuchet-fixture/plugins
       plugins: |
         [
-          { "id": "hello", "summary": "The fixture's first plugin", "files": "target/release/plugins/hello" },
+          { "id": "hello", "summary": "The fixture's first plugin", "files": "target/release/plugins/hello", "app-min": "1.0.0" },
           {
             "id": "extra", "summary": "The fixture's second plugin", "files": "target/release/plugins/extra",
             "runtime-deps": { "debian": ["sed (>= 4)"], "ubuntu-24.04": ["grep"], "fedora": ["sed >= 4"] }

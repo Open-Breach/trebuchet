@@ -7,14 +7,16 @@
 # one, named the same way.
 #
 # A plugin's package holds the folder the call names for it, installed as
-# <plugins-dir>/<id>/, and depends on the main package in exactly this
-# version: a plugin is built with one build of the app and fits no other.
-# The call's own dependencies for the plugin are added to that.
+# <plugins-dir>/<id>/, and depends on the main package: in exactly this
+# version, for a plugin that fits the build it was made with and no other,
+# or, where the call gives the plugin an app-min, in that version or any
+# later one. The call's own dependencies for the plugin are added to that.
 #
 #   TREBUCHET_APP, TREBUCHET_PACKAGE_VERSION
 #   TREBUCHET_TARGET, TREBUCHET_FORMAT, TREBUCHET_PKGARCH
 #   TREBUCHET_DIST            output directory
-#   TREBUCHET_PLUGINS         JSON list of { id, summary, files, runtime-deps }
+#   TREBUCHET_PLUGINS         JSON list of { id, summary, files, runtime-deps,
+#                             app-min }
 #   TREBUCHET_PLUGINS_DIR     where the app's plugins are installed
 #   TREBUCHET_CARGO_PACKAGE   the crate whose metadata names the maintainer,
 #                             the licence and the home page (default: app)
@@ -143,13 +145,20 @@ for ((i = 0; i < count; i++)); do
       done < <(cd "$source" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
     } | jq -s .
   )"
-  # The main package in exactly this version, then what the call adds for
-  # this plugin on this target: its distro's list and its own.
-  depends="$(jq -c --argjson i "$i" --arg target "$target" --arg main "$(exactly "$app")" '
+  # The main package, then what the call adds for this plugin on this
+  # target: its distro's list and its own.
+  app_min="$(jq -r --argjson i "$i" '.[$i]["app-min"] // ""' <<< "$plugins")"
+  if [ -n "$app_min" ]; then
+    main="$(from_version "$app" "$app_min" "$format")"
+    fits="It works with $app $app_min and later."
+  else
+    main="$(exactly "$app")"
+    fits="It is built with $app $version and fits that version only; the package manager keeps the two together."
+  fi
+  depends="$(jq -c --argjson i "$i" --arg target "$target" --arg main "$main" '
     (.[$i]["runtime-deps"] // {}) as $map
     | [$main] + ($map[$target | sub("-[^-]*$"; "")] // []) + ($map[$target] // [])' <<< "$plugins")"
-  description="$(printf '%s\nThe plugin %s of %s, as its own package. It is built with %s %s and fits that version only; the package manager keeps the two together.' \
-    "$summary" "$id" "$app" "$app" "$version")"
+  description="$(printf '%s\nThe plugin %s of %s, as its own package. %s' "$summary" "$id" "$app" "$fits")"
   package "$name" "$description" "$depends" "$contents"
   all="$(jq -c --arg dep "$(exactly "$name")" '. + [$dep]' <<< "$all")"
 done
