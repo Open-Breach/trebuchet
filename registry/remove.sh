@@ -12,6 +12,10 @@
 # Where `latest` names the release, `latest` leaves too: the index does not
 # know the release before it. Publishing that release again names it.
 #
+# A plugin whose newest build leaves keeps the name, description and meta of
+# that build, since the index has no others. The run names the releases that
+# bring back those of the builds that are left when they are published again.
+#
 # A release the index has nothing of is an error, so that a mistyped version
 # does not pass for a removal.
 set -euo pipefail
@@ -46,7 +50,12 @@ jq --arg app "$app" --arg version "$version" "$registry_jq"'
       index: ($index | if .apps[$app] then
         .apps[$app] |= (drop_releases([$version]) | if $was_latest then del(.latest) else . end)
       else . end),
-      gone: $gone, was_latest: $was_latest
+      gone: $gone, was_latest: $was_latest,
+      stale: [$old.plugins // [] | .[]
+        | (.builds | max_by(.app_version | version_key)) as $newest
+        | [.builds[] | select(.app_version != $version) | .app_version] as $left
+        | select($newest.app_version == $version and ($left | length) > 0)
+        | $left | max_by(version_key)] | unique
     }' "$work/index.json" > "$work/removed.json"
 
 count="$(jq '.gone | length' "$work/removed.json")"
@@ -62,3 +71,6 @@ echo "registry: removed $app $version: $count build(s)"
 if [ "$was_latest" = true ]; then
   echo "::warning::$app $version was the latest release of $app. The index names none now: publish the release before it again, and it is named."
 fi
+while IFS= read -r release; do
+  echo "::warning::publish $app $release again: plugins whose newest build was that of $version are now taken from it, and still have the name, description and meta of $version."
+done < <(jq -r '.stale[]' "$work/removed.json")

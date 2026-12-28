@@ -7,13 +7,15 @@
 #   plugins.sh dnf URL KEY APP NEWEST OLDER
 #
 # The repository holds the app in two versions, and for each the plugin
-# packages <app>-plugin-alpha and <app>-plugin-beta and the meta package
+# packages <app>-plugin-alpha, <app>-plugin-beta and <app>-plugin-gamma,
+# which works with OLDER and later (its app-min), and the meta package
 # <app>-plugins, made by plugins.sh of linux-packages.yml. A plugin's file
 # says which version it was made with.
 #
 #   - Installing a plugin brings the app in the same version.
 #   - A plugin of another version than the app is refused.
 #   - The older pair installs together, and an upgrade moves both.
+#   - The newest gamma goes beside the older app, which stays as it is.
 #   - The meta package brings every plugin.
 #   - Removing the app takes its plugins along.
 set -eu
@@ -101,6 +103,12 @@ is "$app" "$older"
 is "$app-plugin-alpha" "$older"
 holds alpha "$older"
 
+# A plugin with an app-min, the newest beside the older app.
+add "$app-plugin-gamma"
+is "$app-plugin-gamma" "$newest"
+is "$app" "$older"
+holds gamma "$newest"
+
 # An upgrade moves the app and its plugin, and neither alone.
 upgrade
 is "$app" "$newest"
@@ -118,8 +126,9 @@ remove "$app"
 is "$app" ""
 is "$app-plugin-alpha" ""
 is "$app-plugin-beta" ""
-if [ -e "$plugins/alpha" ] || [ -e "$plugins/beta" ]; then
+is "$app-plugin-gamma" ""
+if [ -e "$plugins/alpha" ] || [ -e "$plugins/beta" ] || [ -e "$plugins/gamma" ]; then
   fail "the plugins' folders outlived their packages"
 fi
 
-echo "$manager: $app-plugin-alpha brings $app $newest, refuses $older beside it, upgrades with it, and leaves with it"
+echo "$manager: $app-plugin-alpha brings $app $newest, refuses $older beside it, upgrades with it, and leaves with it; gamma $newest goes beside $app $older"

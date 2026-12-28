@@ -8,8 +8,8 @@
 #
 # Where the call names plugins (docs/spec.md 4.3), their packages are
 # installed after that, on top of the main package: one alone, then the
-# rest through the meta package. Each has to ask for the main package in
-# exactly this version and to put its files into its folder of the plugins
+# rest through the meta package. Each has to ask for the main package, in
+# exactly this version or from the plugin's app-min on, and to put its files into its folder of the plugins
 # directory and nowhere else. The smoke command then runs a third time, and
 # at the end one plugin package is removed again, with its folder.
 #
@@ -27,6 +27,9 @@
 #                                  aside for this test; it need not exist
 #   TREBUCHET_PLUGIN_IDS           the ids of the call's plugins, with spaces
 #                                  between them; empty for none
+#   TREBUCHET_PLUGIN_APP_MINS      the app-min of each, in the same order; `-`
+#                                  for a plugin pinned to this version. Empty:
+#                                  all of them are
 #   TREBUCHET_PLUGINS_DIR          the call's plugins-dir input
 #
 # The smoke command is told what it is testing:
@@ -57,6 +60,7 @@ format="${TREBUCHET_FORMAT:?}"
 desktop="${TREBUCHET_DESKTOP_FILE:-}"
 extra="${TREBUCHET_SMOKE_COMMAND:-}"
 read -r -a plugin_ids <<< "${TREBUCHET_PLUGIN_IDS:-}"
+read -r -a plugin_app_mins <<< "${TREBUCHET_PLUGIN_APP_MINS:-}"
 plugins_dir="${TREBUCHET_PLUGINS_DIR:-}"
 workdir="$PWD/${TREBUCHET_WORKING_DIRECTORY:-.}"
 dir="$(cd "${1:?usage: smoke.sh DIR}" && pwd)"
@@ -229,9 +233,11 @@ if [ "${#plugin_packages[@]}" -gt 0 ]; then
   for i in "${!plugin_ids[@]}"; do
     id="${plugin_ids[$i]}"
     file="${plugin_packages[$i]}"
-    # A plugin fits the build it was made with: its package says so.
-    requires "$file" | grep -qxF "$(exactly "$app")" \
-      || die "$(basename "$file") does not depend on $(exactly "$app"): $(requires "$file" | paste -sd ',')"
+    # Which versions of the app a plugin fits, its package says.
+    app_min="${plugin_app_mins[$i]:--}"
+    if [ "$app_min" = - ]; then main="$(exactly "$app")"; else main="$(from_version "$app" "$app_min" "$format")"; fi
+    requires "$file" | grep -qxF "$main" \
+      || die "$(basename "$file") does not depend on $main: $(requires "$file" | paste -sd ',')"
     # With identical files in two packages rpm would say nothing.
     [ ! -e "$plugins_dir/$id" ] || die "the main package already installs $plugins_dir/$id; the plugin's folder belongs to its own package only"
   done

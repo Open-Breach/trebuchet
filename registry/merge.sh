@@ -81,6 +81,10 @@ problems='
     elif (.version | type) != "string" or (.version | test("^[0-9A-Za-z][0-9A-Za-z.+~-]*$") | not) then "\(.id): version is not a version"
     elif (.api_version | type) != "number" or .api_version != (.api_version | floor) or .api_version < 0
       then "\(.id): api_version is not a whole number"
+    elif has("protocol") != has("protocol_min") then "\(.id): protocol and protocol_min come together or not at all"
+    elif has("protocol") and ([.protocol, .protocol_min] | all(type == "number" and . == floor and . >= 1) | not)
+      then "\(.id): protocol and protocol_min are whole numbers from 1 on"
+    elif has("protocol") and .protocol_min > .protocol then "\(.id): protocol_min is above protocol"
     elif (.meta // {} | type) != "object" then "\(.id): meta is not an object"
     elif (.file | type) != "string" or (.file | test("^[A-Za-z0-9][A-Za-z0-9._+-]*$") | not) then "\(.id): file is not a plain file name"
     elif (.size | type) != "number" or .size != (.size | floor) or .size < 0 then "\(.id): size is not a number of bytes"
@@ -134,10 +138,15 @@ jq --arg app "$app" --arg version "$version" --arg url "$url" --arg base "$base"
       ({ plugins: (($old.plugins // []) | map({ key: .id, value: . }) | from_entries), seen: {}, added: [], kept: [], differing: [] };
         $entry.id as $id
         | .plugins[$id] as $had
-        | {
-            version: $entry.version, app_version: $version, api_version: $entry.api_version, platform: $entry.platform,
+        | ({
+            version: $entry.version, app_version: $version, api_version: $entry.api_version
+          }
+          # The protocols the plugin speaks, for an app that has them.
+          + (if $entry | has("protocol") then { protocol: $entry.protocol, protocol_min: $entry.protocol_min } else {} end)
+          + {
+            platform: $entry.platform,
             url: "\($base)/plugins/\($app)/\($version)/\($entry.file)", size: $entry.size, sha256: ($entry.sha256 | ascii_downcase)
-          } as $build
+          }) as $build
         # Name, description and meta are those of the newest build: of this
         # release, unless the index has a build of a later one. Within the
         # release, of the first platform that carries the plugin.

@@ -89,7 +89,8 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 
 - An app with plugins splits into several packages from one build. The main package (`rick`) carries the binary, what it needs beside it, and the plugins the app counts as part of every install. Every other plugin is its own package, `<app>-plugin-<id>` (`rick-plugin-git`), whose files land in the app's plugins directory beside the binary.
 - Which plugins belong to the main package is the app's decision and is named in the app's call, not here. Rick's list is in its `specs/plugin-distribution.md`, section 4: sixteen plugins in the `rick` package, and on Linux nine separate ones.
-- Each plugin package depends on the exact version of the main package (`Depends: rick (= X.Y.Z)` / `Requires: rick = X.Y.Z`): a Rick plugin loads only in the Rick build it was made with (7.3).
+- Each plugin package depends on the main package. Without more it asks for the exact version (`Depends: rick (= X.Y.Z)` / `Requires: rick = X.Y.Z`): the plugin fits only the build it was made with. Where the app's call names the first release a plugin works with, it asks for that release or any later one (`Depends: rick (>= X.Y.Z~)`), without an upper bound: an app that no longer loads an old plugin says so itself (7.3).
+- A plugin package has the version of the release it was built with, and every release builds all of them.
 - A meta package, `<app>-plugins`, pulls in the whole set.
 - The plugin packages come out of the same matrix job as the main package, so they link against the same distro libraries. They are published by the same publisher into the same pool.
 - These packages are how a Rick installed from a deb or an rpm gets its plugins. The registry's downloads (7) are made from the release archives and fit the archives only; Rick does not offer them to a packaged install.
@@ -177,15 +178,15 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 ```
 
 - A **plugin** has an id (unique within its app), a name, a one-line description, a publisher, and `meta`: an object the app defines and the publisher copies without reading. Rick keeps there what its plugins fill and what they are suggested for. Name, description and `meta` are those of the plugin's newest build.
-- A **build** is one file for one platform: the plugin's own version, `app_version` (the release of the app it was built with), `api_version` (the app's plugin interface version at that release), the platform, the download URL, the size in bytes and the SHA-256 of the file.
+- A **build** is one file for one platform: the plugin's own version, `app_version` (the release of the app it was built with), `api_version` (the app's plugin interface version at that release), optionally `protocol` and `protocol_min` (the newest and the oldest protocol of the app's plugin interface the build speaks; both or neither), the platform, the download URL, the size in bytes and the SHA-256 of the file.
 - Platforms are named the way the app names its release archives. For Rick: `linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`.
-- The index says what exists. Which build fits a running app is the app's rule and is written in the app's spec. There are no version ranges.
+- The index says what exists. Which build fits a running app is the app's rule and is written in the app's spec. A build with the two protocols can fit many releases of the app; one without them fits by its `app_version`.
 - `schema` goes up only for a change an old reader cannot ignore. A reader ignores fields it does not know.
 - Index files are served with a short `Cache-Control`; the plugin files never change once published and are served with a long one.
 
 ### 7.3 Rick's plugins
 
-- A Rick plugin shares Rick's kernel libraries as Rust dynamic libraries, so a build of a plugin loads only in the Rick release it was built with, on the toolchain that built both. Every Rick release therefore publishes a build of every separate plugin, and a build's `app_version` is the only Rick it fits. The plugins Rick ships inside every install are not in the registry.
+- Up to Rick 0.6.2 a plugin shares Rick's kernel libraries as Rust dynamic libraries, so a build loads only in the Rick release it was built with, and every release published a build of every separate plugin. From 0.7.0 on a plugin meets Rick in a C interface (Rick's `specs/plugin-boundary.md`): its build carries `protocol` and `protocol_min` and loads in every Rick whose own range meets that one. Plugins have versions of their own, and a release publishes the ones whose version the registry does not have yet. Older Ricks ignore the two fields and go on by `app_version`. The plugins Rick ships inside every install are not in the registry.
 - The file is Rick's plugin package, an `.rkp`: a zip archive that holds the plugin's folder as it sits in the plugins directory. Rick's Extensions dialogue installs the same file from disk.
 - Linux builds in the registry are the ones made with the release tarball. They fit a Rick started from that tarball (and from the AUR package, which repackages it). A Rick installed from a deb or an rpm takes its plugins from the plugin packages of 4.3.
 
@@ -205,6 +206,8 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
       "description": "Status badges and the Git actions of the context menu.",
       "version": "0.6.0",
       "api_version": 23,
+      "protocol": 2,
+      "protocol_min": 1,
       "meta": { "points": ["decorator", "action"], "triggers": { "markers": [".git"] } },
       "file": "git-0.6.0-linux-x64.rkp",
       "size": 1843200,
@@ -215,7 +218,7 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 ```
 
 - **What the publisher does**, inside the same run and the same concurrency lock as the package repositories: for each manifest of the release it downloads the files the manifest names, checks size and SHA-256 against the manifest, uploads each file to `plugins/<app>/<app_version>/<file>` in the bucket, and adds a build to the index. A file that fails its check stops the run before anything is written.
-- **A build that is already there is left alone**, so a publisher run can be repeated. A build is the same when the plugin, the plugin's own version, the app version and the platform are the same. The app version belongs to it: a plugin whose own version does not change from one release of the app to the next still has a build for each (7.3). This answers question 1 of issue 6, on 2026-11-20.
+- **A build that is already there is left alone**, so a publisher run can be repeated. A build is the same when the plugin, the plugin's own version, the app version and the platform are the same. The app version belongs to it: an app whose plugins fit one release only publishes a build for each, also where the plugin's own version does not change. One whose plugins outlive a release leaves the unchanged ones out of the manifest, and the list may be empty (7.3). This answers question 1 of issue 6, on 2026-11-20.
 - **Nothing is pruned.** The index keeps every build of every release, and the bucket keeps their files, so an app of any released version still finds its plugins. Decided on 2026-11-20; until then the rule was the last three releases. It is the registry's rule alone: the package pool keeps the last three versions of every package (4.4).
 - A plugin that no later release carries stays in the index, with the builds of the releases that carried it.
 - **Removing a release.** A release that is yanked is removed by a manual publisher run that names it. That is the only way a build leaves the index and a file leaves the bucket. A plugin whose last build leaves, leaves with it. Three things go with a removal (questions 2 and 3 of issue 6); `docs/publisher.md` has the steps:
@@ -225,7 +228,7 @@ A build attestation is a record, signed by GitHub and kept publicly with the rep
 - **Order.** The plugin files go up first, then the index and its signature, so a reader never sees an entry whose file is missing. The files of a removed release are deleted last, after the new index is up, for the same reason (question 4).
 - **Caching.** The index and its signature are served with `Cache-Control: public, max-age=60` (question 5). They are two files, so for up to a minute after a publish a cache can serve the new index with the signature of the one before. A reader then refuses it and keeps the last index that verified.
 - **The switch.** The publisher keeps the registry, and takes plugin packages (4.3) into the repositories, only where the repository variable `PUBLISH_PLUGINS` is `true`. The variable stays after go-live (question 6): it is how a copy of this repository publishes its packages without a registry.
-- **What grows.** With nothing pruned, every release adds to the index and to the bucket for good: one build of about 400 bytes per plugin file, and the files. For Rick that is 38 builds and about 15 KB of index per release, and roughly 60 MB of files, of which only Linux x64 is measured (`docs/publisher.md`, *What grows*). A publisher run reads the index and never the files that are published already, so it does not slow down with it.
+- **What grows.** With nothing pruned, every release adds to the index and to the bucket for good: one build of about 400 bytes per plugin file, and the files. For Rick, in a release where every plugin is new, that is 56 builds and about 22 KB of index, and the files (`docs/publisher.md`, *What grows*, has what is measured of them). A publisher run reads the index and never the files that are published already, so it does not slow down with it.
 
 ### 7.5 Signing
 
